@@ -110,4 +110,21 @@ pvr_dump_context_reset_notification(struct pvr_device *pvr_dev,
 		drm_info(drm_dev, "  Page fault occurred, fault address=%llx\n",
 			 data->fault_address);
 	}
+
+	/* JT215M (bring-up): raw FW record of the latest recovery, e.g. the BIF requester. */
+	if (pvr_dev->fw_dev.hwrinfobuf) {
+		static atomic_t printed = ATOMIC_INIT(0);
+		struct rogue_fwif_hwrinfobuf *buf = pvr_dev->fw_dev.hwrinfobuf;
+		u32 idx = (READ_ONCE(buf->write_index) + ROGUE_FWIF_HWINFO_MAX - 1) %
+			  ROGUE_FWIF_HWINFO_MAX;
+		struct rogue_hwrinfo *info = &buf->hwr_info[idx];
+		u64 *raw = (u64 *)&info->hwr_data;
+
+		if (atomic_inc_return(&printed) <= 32)
+			drm_info(drm_dev,
+				 "  HWR info: idx=%u hwr_type=%u dm=%u hwrt=%#x frame=%u recovery=%#x event=%#x data=%016llx %016llx %016llx %016llx\n",
+				 idx, info->hwr_type, info->dm, info->active_hwrt_data,
+				 info->frame_num, info->hwr_recovery_flags, info->event_status,
+				 raw[0], raw[1], raw[2], raw[3]);
+	}
 }
