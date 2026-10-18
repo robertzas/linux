@@ -3,7 +3,7 @@
  * JT215M-H01 photo frame (Allwinner A133), board DT for mainline (frame_lineagos
  * SPEC P9.1). Values from the stock DT and the live regulator state on stock
  * (frame_lineagos notes/p9.1/). Bring-up stage: every rail stock keeps on is
- * always-on at the voltage stock set; CPU DVFS, display and audio come later.
+ * always-on at the voltage stock set; CPU DVFS, brightness control and audio come later.
  */
 
 /dts-v1/;
@@ -20,6 +20,46 @@
 	aliases {
 		mmc0 = &mmc2;	/* eMMC as mmcblk0, like stock */
 		mmc1 = &mmc1;
+	};
+
+	/*
+	 * Bring-up: the A133's PWM has no mainline driver yet, so the backlight is
+	 * switched (stock lcd_bl_en, PB8) with the PWM pin held high (full brightness).
+	 */
+	backlight: backlight {
+		compatible = "gpio-backlight";
+		gpios = <&pio 1 8 GPIO_ACTIVE_HIGH>;	/* PB8 */
+		default-on;
+	};
+
+	/* 21.5" 1920x1080 dual-link LVDS panel, timings from stock lcd0 */
+	panel: panel {
+		compatible = "joyhong,jt215m-panel", "panel-lvds";
+		width-mm = <476>;
+		height-mm = <268>;
+		data-mapping = "vesa-24";
+		power-supply = <&reg_dc1sw>;
+		enable-gpios = <&pio 1 1 GPIO_ACTIVE_HIGH>;	/* PB1, stock lcd_gpio_0 */
+		backlight = <&backlight>;
+
+		panel-timing {
+			clock-frequency = <135000000>;
+			hactive = <1920>;
+			vactive = <1080>;
+			hfront-porch = <48>;
+			hback-porch = <92>;
+			hsync-len = <48>;
+			vfront-porch = <11>;
+			vback-porch = <31>;
+			vsync-len = <10>;
+			de-active = <1>;
+		};
+
+		port {
+			panel_in_tcon_lcd0: endpoint {
+				remote-endpoint = <&tcon_lcd0_out_panel>;
+			};
+		};
 	};
 
 	/* AIC8800D80 Wi-Fi/BT: power enable (stock wlan_regon) on PL5. */
@@ -44,6 +84,58 @@
 	uart1_pg_pins: uart1-pg-pins {
 		pins = "PG6", "PG7", "PG8", "PG9";
 		function = "uart1";
+	};
+
+	lvds0_pins: lvds0-pins {
+		pins = "PD0", "PD1", "PD2", "PD3", "PD4",
+		       "PD5", "PD6", "PD7", "PD8", "PD9";
+		function = "lvds0";
+	};
+
+	lvds1_pins: lvds1-pins {
+		pins = "PD10", "PD11", "PD12", "PD13", "PD14",
+		       "PD15", "PD16", "PD17", "PD18", "PD19";
+		function = "lvds1";
+	};
+
+	/* Backlight PWM pin (PD23) held high until the PWM driver exists. */
+	backlight-pwm-hog {
+		gpio-hog;
+		gpios = <3 23 GPIO_ACTIVE_HIGH>;
+		output-high;
+	};
+};
+
+&de {
+	status = "okay";
+};
+
+&display_clocks {
+	status = "okay";
+};
+
+&mixer0 {
+	status = "okay";
+};
+
+&dphy {
+	status = "okay";
+};
+
+&tcon_top {
+	status = "okay";
+};
+
+&tcon_lcd0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&lvds0_pins>, <&lvds1_pins>;
+	allwinner,lvds-dual-link;
+	status = "okay";
+};
+
+&tcon_lcd0_out {
+	tcon_lcd0_out_panel: endpoint {
+		remote-endpoint = <&panel_in_tcon_lcd0>;
 	};
 };
 
