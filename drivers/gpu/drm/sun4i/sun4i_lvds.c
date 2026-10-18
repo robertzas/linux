@@ -155,6 +155,10 @@ int sun4i_lvds_init(struct drm_device *drm, struct sun4i_tcon *tcon)
 
 		drm_connector_attach_encoder(&lvds->connector,
 						  &lvds->encoder);
+
+		/* Panel mounting (DT "rotation"), for fbcon and userspace */
+		drm_connector_set_orientation_from_panel(&lvds->connector,
+							 lvds->panel);
 	}
 
 	if (bridge) {
