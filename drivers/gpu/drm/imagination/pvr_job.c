@@ -101,6 +101,71 @@ static int pvr_fw_cmd_init(struct pvr_device *pvr_dev, struct pvr_job *job,
 	return err;
 }
 
+/*
+ * JT215M bring-up (parameter format v1 experiments): dump FW commands
+ * and override command words at run time. Debug only.
+ */
+static unsigned int jt215m_cmd_dump;
+static char *jt215m_frag_poke;
+static char *jt215m_geom_poke;
+module_param(jt215m_cmd_dump, uint, 0644);
+module_param(jt215m_frag_poke, charp, 0644);
+module_param(jt215m_geom_poke, charp, 0644);
+
+static void
+jt215m_cmd_debug(struct pvr_job *job, const char *what, const char *poke)
+{
+	char prefix[32];
+	char *buf;
+
+	/* Optional command-word overrides: "OFF=VAL[/MASK]" items, ',' separated. */
+	if (poke && poke[0]) {
+		char *item, *rest;
+
+		buf = kstrdup(poke, GFP_KERNEL);
+		if (!buf) {
+			drm_err(from_pvr_device(job->pvr_dev),
+				"jt215m-cmd %s: out of memory\n", what);
+			return;
+		}
+		rest = buf;
+		while ((item = strsep(&rest, ",")) != NULL) {
+			char *tok = item;
+			char *mask_str = strsep(&tok, "/");
+			char *off_str = strsep(&mask_str, "=");
+			u32 off, val, mask = U32_MAX;
+			u32 *word;
+
+			if (!off_str || !mask_str)
+				continue; /* no '=': placeholder like "none" */
+
+			if (kstrtou32(off_str, 0, &off) ||
+			    kstrtou32(mask_str, 0, &val) ||
+			    (tok && kstrtou32(tok, 0, &mask)) ||
+			    off % 4 || (u64)off + 4 > job->cmd_len) {
+				drm_warn(from_pvr_device(job->pvr_dev),
+					 "jt215m-cmd %s: bad poke item '%s', skipped\n",
+					 what, item);
+				continue;
+			}
+
+			word = (u32 *)((u8 *)job->cmd + off);
+			*word = (*word & ~mask) | (val & mask);
+		}
+		kfree(buf);
+	}
+
+	if (jt215m_cmd_dump > 0) {
+		jt215m_cmd_dump--;
+		snprintf(prefix, sizeof(prefix), "jt215m-cmd %s ", what);
+		drm_info(from_pvr_device(job->pvr_dev),
+			 "jt215m-cmd %s len=%u poke=\"%s\"\n", what,
+			 job->cmd_len, poke ? poke : "");
+		print_hex_dump(KERN_INFO, prefix, DUMP_PREFIX_OFFSET, 32, 4,
+			       job->cmd, job->cmd_len, false);
+	}
+}
+
 static u32
 convert_geom_flags(u32 in_flags)
 {
@@ -165,6 +230,7 @@ pvr_geom_job_fw_cmd_init(struct pvr_job *job,
 	cmd->cmd_shared.cmn.frame_num = 0;
 	cmd->flags = convert_geom_flags(args->flags);
 	pvr_fw_object_get_fw_addr(job->hwrt->fw_obj, &cmd->cmd_shared.hwrt_data_fw_addr);
+	jt215m_cmd_debug(job, "geom", jt215m_geom_poke);
 	return 0;
 }
 
@@ -196,6 +262,7 @@ pvr_frag_job_fw_cmd_init(struct pvr_job *job,
 	cmd->cmd_shared.cmn.frame_num = 0;
 	cmd->flags = convert_frag_flags(args->flags);
 	pvr_fw_object_get_fw_addr(job->hwrt->fw_obj, &cmd->cmd_shared.hwrt_data_fw_addr);
+	jt215m_cmd_debug(job, "frag", jt215m_frag_poke);
 	return 0;
 }
 
@@ -270,6 +337,7 @@ pvr_transfer_job_fw_cmd_init(struct pvr_job *job,
 	cmd = job->cmd;
 	cmd->common.frame_num = 0;
 	cmd->flags = convert_transfer_flags(args->flags);
+	jt215m_cmd_debug(job, "tq", NULL);
 	return 0;
 }
 
