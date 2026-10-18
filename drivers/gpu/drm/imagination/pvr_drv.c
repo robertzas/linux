@@ -25,6 +25,7 @@
 #include <drm/drm_file.h>
 #include <drm/drm_gem.h>
 #include <drm/drm_ioctl.h>
+#include <drm/drm_print.h>
 
 #include <linux/err.h>
 #include <linux/export.h>
@@ -1011,7 +1012,6 @@ jt215m_dump_rgn_headers(struct pvr_file *pvr_file,
 static void
 jt215m_dump_rgn(struct pvr_file *pvr_file, struct pvr_hwrt_dataset *hwrt)
 {
-	struct drm_device *drm_dev = from_pvr_device(hwrt->pvr_dev);
 	unsigned int rtd;
 
 	for (rtd = 0; rtd < ARRAY_SIZE(hwrt->data); rtd++) {
