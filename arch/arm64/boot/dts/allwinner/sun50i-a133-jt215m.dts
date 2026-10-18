@@ -24,7 +24,8 @@
 
 	/*
 	 * Bring-up: the A133's PWM has no mainline driver yet, so the backlight is
-	 * switched (stock lcd_bl_en, PB8) with the PWM pin held high (full brightness).
+	 * switched (stock lcd_bl_en, PB8); the PWM keeps running as the stock kernel
+	 * left it (clk_ignore_unused). A gpio-hog on PD23 breaks the whole pin controller.
 	 */
 	backlight: backlight {
 		compatible = "gpio-backlight";
@@ -38,12 +39,18 @@
 		width-mm = <476>;
 		height-mm = <268>;
 		data-mapping = "vesa-24";
+		/* Mounted upside down (stock: primary_display_orientation ORIENTATION_180) */
+		rotation = <180>;
 		power-supply = <&reg_dc1sw>;
 		enable-gpios = <&pio 1 1 GPIO_ACTIVE_HIGH>;	/* PB1, stock lcd_gpio_0 */
 		backlight = <&backlight>;
 
 		panel-timing {
-			clock-frequency = <135000000>;
+			/*
+			 * Stock: 948 MHz TCON clock (pll-video0-4x) / 7. The TCON clock rounds
+			 * down, so ask for just above 948 MHz / 7 or it picks a slower parent.
+			 */
+			clock-frequency = <135429000>;
 			hactive = <1920>;
 			vactive = <1080>;
 			hfront-porch = <48>;
@@ -96,13 +103,6 @@
 		pins = "PD10", "PD11", "PD12", "PD13", "PD14",
 		       "PD15", "PD16", "PD17", "PD18", "PD19";
 		function = "lvds1";
-	};
-
-	/* Backlight PWM pin (PD23) held high until the PWM driver exists. */
-	backlight-pwm-hog {
-		gpio-hog;
-		gpios = <3 23 GPIO_ACTIVE_HIGH>;
-		output-high;
 	};
 };
 
