@@ -11,6 +11,7 @@
 #include "pvr_job.h"
 #include "pvr_mmu.h"
 #include "pvr_power.h"
+#include "pvr_rogue_cr_defs_client.h"
 #include "pvr_rogue_defs.h"
 #include "pvr_rogue_fwif_client.h"
 #include "pvr_rogue_fwif_shared.h"
@@ -865,6 +866,181 @@ err_drm_dev_exit:
 	return err;
 }
 
+/*
+ * JT215M bring-up (parameter format v1 experiments): dump the region
+ * headers (and the start of the TPC buffer) of a HWRT dataset when it is
+ * destroyed. Debug only.
+ */
+static unsigned int jt215m_rgn_dump;
+module_param(jt215m_rgn_dump, uint, 0644);
+
+static u8 *
+jt215m_vmap_dev_addr(struct pvr_file *pvr_file, struct pvr_hwrt_dataset *hwrt,
+		     u64 dev_addr, unsigned int rtd, const char *what,
+		     u64 *size_out, struct pvr_gem_object **obj_out)
+{
+	struct pvr_gem_object *pvr_obj = NULL;
+	struct pvr_vm_context *vm_ctx;
+	unsigned long idx;
+	u64 map_off = 0, map_size = 0;
+	u8 *map;
+
+	xa_for_each(&pvr_file->vm_ctx_handles, idx, vm_ctx) {
+		pvr_obj = pvr_vm_find_gem_object(vm_ctx, dev_addr, &map_off,
+						&map_size);
+		if (pvr_obj)
+			break;
+	}
+	if (!pvr_obj) {
+		drm_info(from_pvr_device(hwrt->pvr_dev),
+			 "jt215m-rgn: rtd %u %s=%#llx not mapped\n", rtd, what,
+			 dev_addr);
+		return NULL;
+	}
+
+	map = pvr_gem_object_vmap(pvr_obj);
+	if (IS_ERR(map)) {
+		drm_info(from_pvr_device(hwrt->pvr_dev),
+			 "jt215m-rgn: rtd %u %s vmap failed %ld\n", rtd, what,
+			 PTR_ERR(map));
+		pvr_gem_object_put(pvr_obj);
+		return NULL;
+	}
+
+	/* RT buffers are mapped at their own base, so the buffer starts at
+	 * the mapping's offset within the object.
+	 */
+	*size_out = map_size;
+	*obj_out = pvr_obj;
+	return map + map_off;
+}
+
+static void
+jt215m_dump_rgn_headers(struct pvr_file *pvr_file,
+			struct pvr_hwrt_dataset *hwrt, unsigned int rtd)
+{
+	struct drm_device *drm_dev = from_pvr_device(hwrt->pvr_dev);
+	struct rogue_fwif_hwrtdata_common *common = &hwrt->common;
+	struct pvr_gem_object *pvr_obj;
+	u32 xmax, ymax, tiles, n, i, j, zeros = 0, ffs = 0, others = 0;
+	u64 dev_addr = hwrt->data[rtd].data.rgn_header_dev_addr;
+	u64 size = 0;
+	u8 *buf, *cls;
+	char *row;
+
+	if (!dev_addr) {
+		drm_info(drm_dev, "jt215m-rgn: rtd %u no rgn_header_dev_addr\n", rtd);
+		return;
+	}
+
+	buf = jt215m_vmap_dev_addr(pvr_file, hwrt, dev_addr, rtd,
+				   "rgn_header_dev_addr", &size, &pvr_obj);
+	if (!buf)
+		return;
+
+	xmax = (common->te_screen & ~ROGUE_CR_TE_SCREEN_XMAX_CLRMSK) >>
+	       ROGUE_CR_TE_SCREEN_XMAX_SHIFT;
+	ymax = (common->te_screen & ~ROGUE_CR_TE_SCREEN_YMAX_CLRMSK) >>
+	       ROGUE_CR_TE_SCREEN_YMAX_SHIFT;
+	tiles = (xmax + 1) * (ymax + 1);
+	/* Region headers are 5 bytes per tile (v1 fact, pvr-v1-check.py). */
+	n = min_t(u64, tiles, size / 5);
+
+	cls = kmalloc(n, GFP_KERNEL);
+	if (cls) {
+		for (i = 0; i < n; i++) {
+			bool all_zero = true, all_ff = true;
+
+			for (j = 0; j < 5; j++) {
+				all_zero = all_zero && !buf[i * 5 + j];
+				all_ff = all_ff && buf[i * 5 + j] == 0xff;
+			}
+			if (all_zero)
+				cls[i] = 0;
+			else if (all_ff)
+				cls[i] = 1;
+			else
+				cls[i] = 2;
+		}
+		for (i = 0; i < n; i++) {
+			if (cls[i] == 0)
+				zeros++;
+			else if (cls[i] == 1)
+				ffs++;
+			else
+				others++;
+		}
+	}
+
+	drm_info(drm_dev,
+		 "jt215m-rgn: rtd %u rgn=%#llx te_screen=%#x isp_mtile_size=%#x rgn_header_size=%u tiles=%ux%u headers=%u of %llu bytes zero=%u ff=%u other=%u\n",
+		 rtd, dev_addr, common->te_screen, common->isp_mtile_size,
+		 common->rgn_header_size, xmax + 1, ymax + 1, n, size, zeros,
+		 ffs, others);
+
+	row = kmalloc(xmax + 2, GFP_KERNEL);
+	if (row) {
+		for (i = 0; i < min_t(u32, ymax + 1, 128); i++) {
+			for (j = 0; j <= xmax; j++) {
+				u32 k = i * (xmax + 1) + j;
+
+				if (k >= n || !cls) {
+					row[j] = ' ';
+				} else if (cls[k] == 0) {
+					row[j] = '.';
+				} else if (cls[k] == 1) {
+					row[j] = 'F';
+				} else {
+					row[j] = '#';
+				}
+			}
+			row[j] = '\0';
+			drm_info(drm_dev, "jt215m-rgn: rtd %u row %u: %s\n", rtd, i, row);
+		}
+		kfree(row);
+	}
+
+	print_hex_dump(KERN_INFO, "jt215m-rgn ", DUMP_PREFIX_OFFSET, 20, 1, buf,
+		       min_t(u64, 160, size), false);
+
+	kfree(cls);
+	pvr_gem_object_vunmap(pvr_obj);
+	pvr_gem_object_put(pvr_obj);
+}
+
+static void
+jt215m_dump_rgn(struct pvr_file *pvr_file, struct pvr_hwrt_dataset *hwrt)
+{
+	struct drm_device *drm_dev = from_pvr_device(hwrt->pvr_dev);
+	unsigned int rtd;
+
+	for (rtd = 0; rtd < ARRAY_SIZE(hwrt->data); rtd++) {
+		u64 addr = hwrt->data[rtd].data.rgn_header_dev_addr;
+
+		if (rtd > 0 &&
+		    (!addr || addr == hwrt->data[0].data.rgn_header_dev_addr))
+			continue;
+
+		jt215m_dump_rgn_headers(pvr_file, hwrt, rtd);
+
+		if (hwrt->data[rtd].data.tail_ptrs_dev_addr) {
+			struct pvr_gem_object *pvr_obj;
+			u64 size = 0;
+			u8 *buf;
+
+			buf = jt215m_vmap_dev_addr(pvr_file, hwrt,
+						   hwrt->data[rtd].data.tail_ptrs_dev_addr,
+						   rtd, "tail_ptrs_dev_addr", &size, &pvr_obj);
+			if (buf) {
+				print_hex_dump(KERN_INFO, "jt215m-rgn ", DUMP_PREFIX_OFFSET, 32, 8,
+					       buf, min_t(u64, 64, size), false);
+				pvr_gem_object_vunmap(pvr_obj);
+				pvr_gem_object_put(pvr_obj);
+			}
+		}
+	}
+}
+
 /**
  * pvr_ioctl_destroy_hwrt_dataset() - IOCTL to destroy a HWRT dataset
  * @drm_dev: [IN] DRM device.
@@ -892,6 +1068,11 @@ pvr_ioctl_destroy_hwrt_dataset(struct drm_device *drm_dev, void *raw_args,
 	hwrt = xa_erase(&pvr_file->hwrt_handles, args->handle);
 	if (!hwrt)
 		return -EINVAL;
+
+	if (jt215m_rgn_dump > 0) {
+		jt215m_rgn_dump--;
+		jt215m_dump_rgn(pvr_file, hwrt);
+	}
 
 	pvr_hwrt_dataset_put(hwrt);
 	return 0;
