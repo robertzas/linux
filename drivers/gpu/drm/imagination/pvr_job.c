@@ -18,6 +18,7 @@
 
 #include <drm/drm_exec.h>
 #include <drm/drm_gem.h>
+#include <drm/drm_print.h>
 #include <linux/types.h>
 #include <uapi/drm/pvr_drm.h>
 
