@@ -1041,6 +1041,41 @@ jt215m_dump_rgn(struct pvr_file *pvr_file, struct pvr_hwrt_dataset *hwrt)
 	}
 }
 
+/*
+ * The vk-tri flow never calls DESTROY_HWRT_DATASET; Mesa unmaps the RT buffers
+ * at device teardown instead. Dump a dataset's region headers when the buffer
+ * that holds them is about to be unmapped (the mapping still exists here).
+ */
+static void
+jt215m_dump_rgn_on_unmap(struct pvr_file *pvr_file, u64 dev_addr, u64 size)
+{
+	struct pvr_hwrt_dataset *hwrt;
+	unsigned long idx;
+
+	if (!jt215m_rgn_dump || !size || dev_addr + size < dev_addr)
+		return;
+
+	xa_for_each(&pvr_file->hwrt_handles, idx, hwrt) {
+		unsigned int rtd;
+
+		for (rtd = 0; rtd < ARRAY_SIZE(hwrt->data); rtd++) {
+			u64 addr = hwrt->data[rtd].data.rgn_header_dev_addr;
+			u64 tpc = hwrt->data[rtd].data.tail_ptrs_dev_addr;
+			bool hit = addr && addr >= dev_addr && addr < dev_addr + size;
+
+			if (!hit && tpc && tpc >= dev_addr && tpc < dev_addr + size)
+				hit = true;
+			if (!hit)
+				continue;
+			if (!jt215m_rgn_dump)
+				return;
+			jt215m_rgn_dump--;
+			jt215m_dump_rgn(pvr_file, hwrt);
+			break;
+		}
+	}
+}
+
 /**
  * pvr_ioctl_destroy_hwrt_dataset() - IOCTL to destroy a HWRT dataset
  * @drm_dev: [IN] DRM device.
@@ -1303,6 +1338,8 @@ pvr_ioctl_vm_unmap(struct drm_device *drm_dev, void *raw_args,
 	vm_ctx = pvr_vm_context_lookup(pvr_file, args->vm_context_handle);
 	if (!vm_ctx)
 		return -EINVAL;
+
+	jt215m_dump_rgn_on_unmap(pvr_file, args->device_addr, args->size);
 
 	err = pvr_vm_unmap(vm_ctx, args->device_addr, args->size);
 
