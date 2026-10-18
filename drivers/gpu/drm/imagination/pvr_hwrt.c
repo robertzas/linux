@@ -8,8 +8,10 @@
 #include "pvr_rogue_fwif.h"
 
 #include <drm/drm_gem.h>
+#include <drm/drm_print.h>
 #include <linux/bitops.h>
 #include <linux/math.h>
+#include <linux/moduleparam.h>
 #include <linux/slab.h>
 #include <linux/xarray.h>
 #include <uapi/drm/pvr_drm.h>
@@ -217,6 +219,17 @@ get_cr_te_aa_val(struct pvr_device *pvr_dev, u32 samples, u32 *value_out)
 	return 0;
 }
 
+/*
+ * JT215M bring-up (parameter format v1 experiments): scale HWRT values at run time via
+ * /sys/module/powervr/parameters/jt215m_*. All 1 = unchanged.
+ */
+static unsigned int jt215m_isp_mtile_mul = 1, jt215m_te_screen_mul = 1;
+static unsigned int jt215m_te_mtile_mul = 1, jt215m_rgn_size_mul = 1;
+module_param(jt215m_isp_mtile_mul, uint, 0644);
+module_param(jt215m_te_screen_mul, uint, 0644);
+module_param(jt215m_te_mtile_mul, uint, 0644);
+module_param(jt215m_rgn_size_mul, uint, 0644);
+
 static void
 hwrtdata_common_init(void *cpu_ptr, void *priv)
 {
@@ -276,6 +289,10 @@ hwrt_init_common_fw_structure(struct pvr_file *pvr_file,
 		info.mtile_y[1] = 0;
 		info.mtile_x[2] = 0;
 		info.mtile_y[2] = 0;
+		info.mtile_x[0] *= jt215m_te_mtile_mul;
+		info.mtile_y[0] *= jt215m_te_mtile_mul;
+		info.tile_max_x = (info.tile_max_x + 1) * jt215m_te_screen_mul - 1;
+		info.tile_max_y = (info.tile_max_y + 1) * jt215m_te_screen_mul - 1;
 	} else {
 		/* Set up 16 macrotiles with a multiple of 4x4 tiles per macrotile. */
 		info.mtile_x[0] = round_up(DIV_ROUND_UP(info.num_tiles_x, 4), 4);
@@ -333,15 +350,26 @@ hwrt_init_common_fw_structure(struct pvr_file *pvr_file,
 		((info.mtile_y[1] << ROGUE_CR_TE_MTILE2_Y2_SHIFT) & ~ROGUE_CR_TE_MTILE2_Y2_CLRMSK) |
 		((info.mtile_y[2] << ROGUE_CR_TE_MTILE2_Y3_SHIFT) & ~ROGUE_CR_TE_MTILE2_Y3_CLRMSK);
 
-	err = get_cr_isp_mtile_size_val(pvr_dev, args->samples, &info,
-					&hwrt->common.isp_mtile_size);
+	{
+		struct pvr_rt_mtile_info isp_info = info;
+
+		isp_info.mtile_x[0] = info.mtile_x[0] / jt215m_te_mtile_mul * jt215m_isp_mtile_mul;
+		isp_info.mtile_y[0] = info.mtile_y[0] / jt215m_te_mtile_mul * jt215m_isp_mtile_mul;
+		err = get_cr_isp_mtile_size_val(pvr_dev, args->samples, &isp_info,
+						&hwrt->common.isp_mtile_size);
+	}
 	if (err)
 		return err;
 
 	hwrt->common.tpc_stride = geom_data_args->tpc_stride;
 	hwrt->common.tpc_size = geom_data_args->tpc_size;
 
-	hwrt->common.rgn_header_size = args->region_header_size;
+	hwrt->common.rgn_header_size = args->region_header_size * jt215m_rgn_size_mul;
+	drm_info(from_pvr_device(pvr_dev),
+		"hwrt %ux%u s%u: te_screen=%#x te_mtile1=%#x te_mtile2=%#x mtile_stride=%u isp_mtile_size=%#x rgn=%u\n",
+		args->width, args->height, args->samples, hwrt->common.te_screen,
+		hwrt->common.te_mtile1, hwrt->common.te_mtile2, hwrt->common.mtile_stride,
+		hwrt->common.isp_mtile_size, hwrt->common.rgn_header_size);
 
 	err = pvr_fw_object_create(pvr_dev, sizeof(struct rogue_fwif_hwrtdata_common),
 				   PVR_BO_FW_FLAGS_DEVICE_UNCACHED, hwrtdata_common_init, hwrt,
