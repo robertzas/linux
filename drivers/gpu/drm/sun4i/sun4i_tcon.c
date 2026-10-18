@@ -12,6 +12,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
+#include <linux/phy/phy.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 #include <linux/reset.h>
@@ -183,6 +184,10 @@ static void sun4i_tcon_lvds_set_status(struct sun4i_tcon *tcon,
 	} else {
 		regmap_update_bits(tcon->regs, SUN4I_TCON0_LVDS_IF_REG,
 				   SUN4I_TCON0_LVDS_IF_EN, 0);
+		if (tcon->lvds_phy) {
+			phy_power_off(tcon->lvds_phy);
+			phy_exit(tcon->lvds_phy);
+		}
 	}
 }
 
@@ -482,7 +487,12 @@ static void sun4i_tcon0_mode_set_lvds(struct sun4i_tcon *tcon,
 	else
 		reg |= SUN4I_TCON0_LVDS_IF_BITWIDTH_18BITS;
 
+	if (tcon->lvds_dual_link)
+		reg |= SUN4I_TCON0_LVDS_IF_DUAL_LINK;
+
 	regmap_write(tcon->regs, SUN4I_TCON0_LVDS_IF_REG, reg);
+	if (tcon->quirks->has_lvds1_if)
+		regmap_write(tcon->regs, SUN50I_TCON0_LVDS1_IF_REG, reg);
 
 	/* Setup the polarity of the various signals */
 	if (!(mode->flags & DRM_MODE_FLAG_PHSYNC))
@@ -1203,6 +1213,13 @@ static int sun4i_tcon_bind(struct device *dev, struct device *master,
 			}
 		}
 
+		tcon->lvds_phy = devm_phy_optional_get(dev, "phy");
+		if (IS_ERR(tcon->lvds_phy))
+			return dev_err_probe(dev, PTR_ERR(tcon->lvds_phy),
+					     "Couldn't get the LVDS PHY\n");
+		tcon->lvds_dual_link = of_property_read_bool(dev->of_node,
+							     "allwinner,lvds-dual-link");
+
 		if (!has_lvds_rst ||
 		    (tcon->quirks->has_lvds_alt && !has_lvds_alt)) {
 			dev_warn(dev, "Missing LVDS properties, Please upgrade your DT\n");
@@ -1407,6 +1424,51 @@ static int sun6i_tcon_set_mux(struct sun4i_tcon *tcon,
 	return 0;
 }
 
+/*
+ * A100/A133 (Allwinner BSP lvds_open): the LVDS0 lanes go through the combo
+ * D-PHY, which also supplies the LDOs. Dual link additionally drives both
+ * LVDS analog blocks of the TCON.
+ */
+static void sun50i_a100_tcon_setup_lvds_phy(struct sun4i_tcon *tcon,
+					    const struct drm_encoder *encoder)
+{
+	u8 drvd = sun4i_tcon_get_pixel_depth(encoder) == 18 ? 7 : 0xf;
+	int i, ret;
+
+	if (tcon->lvds_phy) {
+		ret = phy_init(tcon->lvds_phy);
+		if (!ret)
+			ret = phy_set_mode(tcon->lvds_phy, PHY_MODE_LVDS);
+		if (!ret)
+			ret = phy_power_on(tcon->lvds_phy);
+		if (ret)
+			dev_err(tcon->dev, "Couldn't enable the LVDS PHY: %d\n", ret);
+	}
+
+	if (!tcon->lvds_dual_link)
+		return;
+
+	for (i = 0; i < 2; i++)
+		regmap_write(tcon->regs, SUN4I_TCON0_LVDS_ANA0_REG + 4 * i,
+			     SUN6I_TCON0_LVDS_ANA0_C(2) |
+			     SUN6I_TCON0_LVDS_ANA0_V(3) |
+			     SUN6I_TCON0_LVDS_ANA0_PD(2));
+	udelay(5);
+
+	for (i = 0; i < 2; i++)
+		regmap_update_bits(tcon->regs, SUN4I_TCON0_LVDS_ANA0_REG + 4 * i,
+				   SUN6I_TCON0_LVDS_ANA0_EN_MB,
+				   SUN6I_TCON0_LVDS_ANA0_EN_MB);
+	udelay(5);
+
+	for (i = 0; i < 2; i++)
+		regmap_update_bits(tcon->regs, SUN4I_TCON0_LVDS_ANA0_REG + 4 * i,
+				   SUN6I_TCON0_LVDS_ANA0_EN_DRVC |
+				   SUN6I_TCON0_LVDS_ANA0_EN_DRVD(0xf),
+				   SUN6I_TCON0_LVDS_ANA0_EN_DRVC |
+				   SUN6I_TCON0_LVDS_ANA0_EN_DRVD(drvd));
+}
+
 static int sun8i_r40_tcon_tv_set_mux(struct sun4i_tcon *tcon,
 				     const struct drm_encoder *encoder)
 {
@@ -1546,6 +1608,15 @@ static const struct sun4i_tcon_quirks sun20i_d1_lcd_quirks = {
 	.set_mux		= sun8i_r40_tcon_tv_set_mux,
 };
 
+static const struct sun4i_tcon_quirks sun50i_a100_lcd_quirks = {
+	.has_channel_0		= true,
+	.supports_lvds		= true,
+	.has_lvds1_if		= true,
+	.dclk_min_div		= 1,
+	.set_mux		= sun8i_r40_tcon_tv_set_mux,
+	.setup_lvds_phy		= sun50i_a100_tcon_setup_lvds_phy,
+};
+
 /* sun4i_drv uses this list to check if a device node is a TCON */
 const struct of_device_id sun4i_tcon_of_table[] = {
 	{ .compatible = "allwinner,sun4i-a10-tcon", .data = &sun4i_a10_quirks },
@@ -1564,6 +1635,7 @@ const struct of_device_id sun4i_tcon_of_table[] = {
 	{ .compatible = "allwinner,sun9i-a80-tcon-lcd", .data = &sun9i_a80_tcon_lcd_quirks },
 	{ .compatible = "allwinner,sun9i-a80-tcon-tv", .data = &sun9i_a80_tcon_tv_quirks },
 	{ .compatible = "allwinner,sun20i-d1-tcon-lcd", .data = &sun20i_d1_lcd_quirks },
+	{ .compatible = "allwinner,sun50i-a100-tcon-lcd", .data = &sun50i_a100_lcd_quirks },
 	{ .compatible = "allwinner,sun20i-d1-tcon-tv", .data = &sun8i_r40_tv_quirks },
 	{ }
 };
