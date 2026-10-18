@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * JT215M-H01 photo frame (Allwinner A133), board DT for mainline (frame_lineagos
+ * SPEC P9.1). Values from the stock DT and the live regulator state on stock
+ * (frame_lineagos notes/p9.1/). Bring-up stage: every rail stock keeps on is
+ * always-on at the voltage stock set; CPU DVFS, display and audio come later.
+ */
+
+/dts-v1/;
+
+#include "sun50i-a133-jt215m.dtsi"
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	model = "JT215M-H01";
+	compatible = "joyhong,jt215m", "allwinner,sun50i-a100";
+
+	aliases {
+		mmc0 = &mmc2;	/* eMMC as mmcblk0, like stock */
+		mmc1 = &mmc1;
+	};
+
+	/* AIC8800D80 Wi-Fi/BT: power enable (stock wlan_regon) on PL5. */
+	wifi_pwrseq: pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		reset-gpios = <&r_pio 0 5 GPIO_ACTIVE_LOW>;	/* PL5 */
+		post-power-on-delay-ms = <50>;
+	};
+};
+
+&pio {
+	i2c0_ph_pins: i2c0-ph-pins {
+		pins = "PH0", "PH1";
+		function = "i2c0";
+	};
+
+	i2c1_ph_pins: i2c1-ph-pins {
+		pins = "PH2", "PH3";
+		function = "i2c1";
+	};
+
+	uart1_pg_pins: uart1-pg-pins {
+		pins = "PG6", "PG7", "PG8", "PG9";
+		function = "uart1";
+	};
+};
+
+/* eMMC: stock runs it at DDR52 1.8 V, 8 bit. */
+&mmc2 {
+	vmmc-supply = <&reg_dcdc1>;
+	vqmmc-supply = <&reg_eldo1>;
+	bus-width = <8>;
+	non-removable;
+	cap-mmc-highspeed;
+	mmc-ddr-1_8v;
+	status = "okay";
+};
+
+/* AIC8800D80 Wi-Fi on SDIO; I/O from DLDO1 (stock wlan_power). */
+&mmc1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&mmc1_pins>;
+	vmmc-supply = <&reg_dcdc1>;
+	vqmmc-supply = <&reg_dldo1>;
+	mmc-pwrseq = <&wifi_pwrseq>;
+	bus-width = <4>;
+	non-removable;
+	cap-sdio-irq;
+	keep-power-in-suspend;
+	status = "okay";
+};
+
+/* Touchscreen, HID over I2C (2575:0001); bus supply LDO-IO0 stays as stock left it. */
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_ph_pins>;
+	status = "okay";
+
+	touchscreen@2c {
+		compatible = "hid-over-i2c";
+		reg = <0x2c>;
+		hid-descr-addr = <0x20>;
+		interrupt-parent = <&pio>;
+		interrupts = <7 9 IRQ_TYPE_EDGE_FALLING>;	/* PH9 */
+	};
+};
+
+/* Accelerometer (mir3da at 0x27, IRQ PH11): no mainline driver yet (SPEC P9.4). */
+&i2c1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c1_ph_pins>;
+	status = "okay";
+};
+
+/* AIC8800 Bluetooth, H4 from userspace. */
+&uart1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart1_pg_pins>;
+	uart-has-rtscts;
+	status = "okay";
+};
+
+&r_i2c0 {
+	status = "okay";
+
+	axp803: pmic@34 {
+		compatible = "x-powers,axp803";
+		reg = <0x34>;
+		interrupt-parent = <&r_intc>;
+		interrupts = <0 IRQ_TYPE_LEVEL_LOW>;
+	};
+};
+
+#include "axp803.dtsi"
+
+&ac_power_supply {
+	status = "okay";
+};
+
+/* Voltages as measured on stock (notes/p9.1/regulator_state_25.txt). */
+&reg_aldo1 {
+	regulator-always-on;
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	regulator-name = "vcc-codec";
+};
+
+&reg_aldo2 {
+	regulator-always-on;
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	regulator-name = "aldo2";
+};
+
+&reg_aldo3 {
+	regulator-always-on;
+	regulator-min-microvolt = <3300000>;
+	regulator-max-microvolt = <3300000>;
+	regulator-name = "aldo3";
+};
+
+&reg_dc1sw {
+	regulator-always-on;
+	regulator-name = "dc1sw";
+};
+
+&reg_dcdc1 {
+	regulator-always-on;
+	regulator-min-microvolt = <3300000>;
+	regulator-max-microvolt = <3300000>;
+	regulator-name = "vcc-io-emmc";
+};
+
+/* CPU rail: stock's cpufreq moves it between 1.06 and 1.18 V; no DVFS here yet. */
+&reg_dcdc2 {
+	regulator-always-on;
+	regulator-min-microvolt = <810000>;
+	regulator-max-microvolt = <1200000>;
+	regulator-name = "vdd-cpux";
+};
+
+&reg_dcdc3 {
+	regulator-always-on;
+	regulator-min-microvolt = <900000>;
+	regulator-max-microvolt = <900000>;
+	regulator-name = "dcdc3";
+};
+
+/* GPU rail (stock gpu-supply). */
+&reg_dcdc4 {
+	regulator-always-on;
+	regulator-min-microvolt = <950000>;
+	regulator-max-microvolt = <950000>;
+	regulator-name = "vdd-gpu-sys";
+};
+
+/* DRAM: 1.5 V on this board (not the LPDDR4 boards' 1.1 V). */
+&reg_dcdc5 {
+	regulator-always-on;
+	regulator-min-microvolt = <1500000>;
+	regulator-max-microvolt = <1500000>;
+	regulator-name = "vcc-dram";
+};
+
+&reg_dldo1 {
+	regulator-always-on;
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	regulator-name = "vcc-wifi-io";
+};
+
+&reg_eldo1 {
+	regulator-always-on;
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	regulator-name = "vcc-pc-emmc";
+};
+
+&reg_fldo1 {
+	regulator-always-on;
+	regulator-min-microvolt = <900000>;
+	regulator-max-microvolt = <900000>;
+	regulator-name = "fldo1";
+};
