@@ -32,7 +32,7 @@
 #define CLK_PLL_VIDEO3_2X	18
 #define CLK_PLL_VIDEO3_4X	19
 #define CLK_PLL_VE		20
-#define CLK_PLL_COM		21
+/* CLK_PLL_COM exported for the DE2 clocks (pll-com) */
 #define CLK_PLL_COM_AUDIO	22
 #define CLK_PLL_AUDIO		23
 
