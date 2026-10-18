@@ -8,6 +8,7 @@
 
 #include <linux/bitops.h>
 #include <linux/clk.h>
+#include <linux/delay.h>
 #include <linux/module.h>
 #include <linux/of_address.h>
 #include <linux/platform_device.h>
@@ -181,6 +182,8 @@ struct sun6i_dphy;
 
 struct sun6i_dphy_variant {
 	void	(*tx_power_on)(struct sun6i_dphy *dphy);
+	/* LVDS on the combo PHY (A100/A133: LVDS0 lanes) */
+	void	(*lvds_power_on)(struct sun6i_dphy *dphy);
 	bool	rx_supported;
 };
 
@@ -195,6 +198,7 @@ struct sun6i_dphy {
 
 	const struct sun6i_dphy_variant		*variant;
 	enum sun6i_dphy_direction		direction;
+	enum phy_mode				mode;
 };
 
 static int sun6i_dphy_init(struct phy *phy)
@@ -488,9 +492,65 @@ static int sun6i_dphy_rx_power_on(struct sun6i_dphy *dphy)
 	return 0;
 }
 
+/*
+ * LVDS through the combo PHY, as the Allwinner BSP does it for the A133's LVDS0
+ * (lvds_combphy_open): bring up the charge pump, combo LDO, LVDS and MIPI
+ * blocks in turn, then the fixed analog settings.
+ */
+static void sun50i_a100_lvds_power_on(struct sun6i_dphy *dphy)
+{
+	static const u32 reg0_steps[] = {
+		SUN50I_COMBO_PHY_REG0_EN_CP,
+		SUN50I_COMBO_PHY_REG0_EN_CP | SUN50I_COMBO_PHY_REG0_EN_LVDS,
+		SUN50I_COMBO_PHY_REG0_EN_CP | SUN50I_COMBO_PHY_REG0_EN_COMBOLDO |
+			SUN50I_COMBO_PHY_REG0_EN_LVDS,
+		SUN50I_COMBO_PHY_REG0_EN_CP | SUN50I_COMBO_PHY_REG0_EN_COMBOLDO |
+			SUN50I_COMBO_PHY_REG0_EN_LVDS | SUN50I_COMBO_PHY_REG0_EN_MIPI,
+	};
+	int i;
+
+	regmap_write(dphy->regs, SUN50I_COMBO_PHY_REG1, 0x43);
+	for (i = 0; i < ARRAY_SIZE(reg0_steps); i++) {
+		if (i)
+			udelay(5);
+		regmap_write(dphy->regs, SUN50I_COMBO_PHY_REG0, reg0_steps[i]);
+	}
+
+	regmap_write(dphy->regs, SUN6I_DPHY_ANA4_REG, 0x84000000);
+	regmap_write(dphy->regs, SUN6I_DPHY_ANA3_REG, 0x01040000);
+	regmap_write(dphy->regs, SUN6I_DPHY_ANA2_REG, 0);
+	regmap_write(dphy->regs, SUN6I_DPHY_ANA1_REG, 0);
+}
+
+static int sun6i_dphy_set_mode(struct phy *phy, enum phy_mode mode, int submode)
+{
+	struct sun6i_dphy *dphy = phy_get_drvdata(phy);
+
+	switch (mode) {
+	case PHY_MODE_MIPI_DPHY:
+		break;
+	case PHY_MODE_LVDS:
+		if (!dphy->variant->lvds_power_on ||
+		    dphy->direction != SUN6I_DPHY_DIRECTION_TX)
+			return -EINVAL;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	dphy->mode = mode;
+
+	return 0;
+}
+
 static int sun6i_dphy_power_on(struct phy *phy)
 {
 	struct sun6i_dphy *dphy = phy_get_drvdata(phy);
+
+	if (dphy->mode == PHY_MODE_LVDS) {
+		dphy->variant->lvds_power_on(dphy);
+		return 0;
+	}
 
 	switch (dphy->direction) {
 	case SUN6I_DPHY_DIRECTION_TX:
@@ -513,6 +573,8 @@ static int sun6i_dphy_power_off(struct phy *phy)
 	regmap_write(dphy->regs, SUN6I_DPHY_ANA2_REG, 0);
 	regmap_write(dphy->regs, SUN6I_DPHY_ANA3_REG, 0);
 	regmap_write(dphy->regs, SUN6I_DPHY_ANA4_REG, 0);
+	if (dphy->variant->lvds_power_on)
+		regmap_write(dphy->regs, SUN50I_COMBO_PHY_REG0, 0);
 
 	return 0;
 }
@@ -535,6 +597,7 @@ static const struct phy_ops sun6i_dphy_ops = {
 	.power_off	= sun6i_dphy_power_off,
 	.init		= sun6i_dphy_init,
 	.exit		= sun6i_dphy_exit,
+	.set_mode	= sun6i_dphy_set_mode,
 };
 
 static const struct regmap_config sun6i_dphy_regmap_config = {
@@ -619,6 +682,7 @@ static const struct sun6i_dphy_variant sun6i_a31_mipi_dphy_variant = {
 
 static const struct sun6i_dphy_variant sun50i_a100_mipi_dphy_variant = {
 	.tx_power_on	= sun50i_a100_mipi_dphy_tx_power_on,
+	.lvds_power_on	= sun50i_a100_lvds_power_on,
 };
 
 static const struct of_device_id sun6i_dphy_of_table[] = {
