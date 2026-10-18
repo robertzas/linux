@@ -8,64 +8,9 @@
 
 /dts-v1/;
 
-#include "sun50i-a100.dtsi"
+#include "sun50i-a133-jt215m.dtsi"
 
 / {
 	model = "JT215M-H01 (GPU probe)";
 	compatible = "joyhong,jt215m", "allwinner,sun50i-a100";
-
-	memory@40000000 {
-		device_type = "memory";
-		reg = <0x0 0x40000000 0x0 0x80000000>;
-	};
-
-	reserved-memory {
-		#address-cells = <2>;
-		#size-cells = <2>;
-		ranges;
-
-		/* Same region and layout as stock (frame_lineagos SPEC P2.3a). */
-		ramoops@54000000 {
-			compatible = "ramoops";
-			reg = <0x0 0x54000000 0x0 0x100000>;
-			no-map;
-			record-size = <0x10000>;
-			console-size = <0x40000>;
-			pmsg-size = <0x40000>;
-			ecc-size = <16>;
-		};
-	};
-
-	soc {
-		gpu_ppu: power-controller@7001000 {
-			compatible = "allwinner,sun50i-a100-gpu-ppu";
-			reg = <0x07001000 0x40>;
-			clocks = <&r_ccu CLK_R_APB1_PPU>;
-			resets = <&r_ccu RST_R_APB1_PPU>;
-			interrupts = <GIC_SPI 119 IRQ_TYPE_LEVEL_HIGH>;
-			#power-domain-cells = <0>;
-		};
-
-		gpu: gpu@1800000 {
-			compatible = "allwinner,sun50i-a133-gpu", "img,img-ge8300",
-				     "img,img-rogue";
-			reg = <0x01800000 0x80000>;
-			interrupts = <GIC_SPI 97 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&ccu CLK_GPU>, <&ccu CLK_BUS_GPU>;
-			clock-names = "core", "sys";
-			resets = <&ccu RST_BUS_GPU>;
-			/* Clock rate as stock left it (504 MHz, its highest OPP). */
-			power-domains = <&gpu_ppu>;
-		};
-	};
-};
-
-&usb_otg {
-	/* No VBUS or ID detection on this board: device mode only. */
-	dr_mode = "peripheral";
-	status = "okay";
-};
-
-&usbphy {
-	status = "okay";
 };
