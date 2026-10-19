@@ -84,6 +84,9 @@ pvr_hwrt_dataset_create(struct pvr_file *pvr_file,
 void
 pvr_destroy_hwrt_datasets_for_file(struct pvr_file *pvr_file);
 
+/* JT215M bring-up debug (SPEC P9.0): region header dump on dataset teardown. */
+void jt215m_dump_rgn(struct pvr_file *pvr_file, struct pvr_hwrt_dataset *hwrt);
+
 /**
  * pvr_hwrt_dataset_lookup() - Lookup HWRT dataset pointer from handle
  * @pvr_file: Pointer to pvr_file structure.
