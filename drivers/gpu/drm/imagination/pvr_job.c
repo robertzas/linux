@@ -518,10 +518,16 @@ create_job(struct pvr_device *pvr_dev,
 	 * are complete while the app (and its VM mappings) is still alive -
 	 * the only reliable place to observe the headers. Debug only.
 	 */
-	if (args->type == DRM_PVR_JOB_TYPE_GEOMETRY && job->hwrt) {
-		job->hwrt->hwrt->jt215m_geom_kicks++;
-		if (job->hwrt->hwrt->jt215m_geom_kicks > 1)
-			jt215m_dump_rgn(pvr_file, job->hwrt->hwrt);
+	if (args->type == DRM_PVR_JOB_TYPE_GEOMETRY && args->hwrt.set_handle) {
+		struct pvr_hwrt_dataset *hwrt_ds =
+			pvr_hwrt_dataset_lookup(pvr_file, args->hwrt.set_handle);
+
+		if (hwrt_ds) {
+			hwrt_ds->jt215m_geom_kicks++;
+			if (hwrt_ds->jt215m_geom_kicks > 1)
+				jt215m_dump_rgn(pvr_file, hwrt_ds);
+			pvr_hwrt_dataset_put(hwrt_ds);
+		}
 	}
 
 	err = pvr_job_fw_cmd_init(job, args);
