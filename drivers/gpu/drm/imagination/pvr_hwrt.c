@@ -280,6 +280,8 @@ jt215m_hwrt_debug(struct pvr_device *pvr_dev, struct pvr_hwrt_dataset *hwrt)
 		jt215m_hwrt_dump--;
 		print_hex_dump(KERN_INFO, "jt215m-hwrt ", DUMP_PREFIX_OFFSET, 16, 4,
 			       &hwrt->common, sizeof(hwrt->common), false);
+		print_hex_dump(KERN_INFO, "jt215m-hwrtd0 ", DUMP_PREFIX_OFFSET, 16, 4,
+			       &hwrt->data[0].data, sizeof(hwrt->data[0].data), false);
 	}
 }
 
@@ -435,13 +437,10 @@ jt215m_dump_rgn_headers(struct pvr_file *pvr_file,
  * Consumes one unit of the jt215m_rgn_dump counter. Called from the destroy
  * ioctl and from file teardown.
  */
-void jt215m_dump_rgn(struct pvr_file *pvr_file, struct pvr_hwrt_dataset *hwrt)
+static void
+jt215m_dump_rgn_body(struct pvr_file *pvr_file, struct pvr_hwrt_dataset *hwrt)
 {
 	unsigned int rtd;
-
-	if (!jt215m_rgn_dump)
-		return;
-	jt215m_rgn_dump--;
 
 	for (rtd = 0; rtd < ARRAY_SIZE(hwrt->data); rtd++) {
 		u64 addr = hwrt->data[rtd].data.rgn_header_dev_addr;
@@ -465,6 +464,76 @@ void jt215m_dump_rgn(struct pvr_file *pvr_file, struct pvr_hwrt_dataset *hwrt)
 					       buf, min_t(u64, 64, size), false);
 				pvr_gem_object_vunmap(pvr_obj);
 				pvr_gem_object_put(pvr_obj);
+			}
+		}
+	}
+}
+
+/**
+ * jt215m_dump_rgn() - JT215M debug: dump a dataset's region headers.
+ * @pvr_file: Owner of the dataset's VM contexts.
+ * @hwrt: HWRT dataset to dump.
+ *
+ * Consumes one unit of the jt215m_rgn_dump counter. Called from the destroy
+ * ioctl and from file teardown.
+ */
+void jt215m_dump_rgn(struct pvr_file *pvr_file, struct pvr_hwrt_dataset *hwrt)
+{
+	if (!jt215m_rgn_dump)
+		return;
+	jt215m_rgn_dump--;
+
+	jt215m_dump_rgn_body(pvr_file, hwrt);
+}
+
+static bool
+jt215m_addr_in_vm(struct pvr_vm_context *vm_ctx, u64 addr)
+{
+	struct pvr_gem_object *pvr_obj;
+	u64 off = 0, size = 0;
+
+	if (!addr)
+		return false;
+
+	pvr_obj = pvr_vm_find_gem_object(vm_ctx, addr, &off, &size);
+	if (!pvr_obj)
+		return false;
+
+	pvr_gem_object_put(pvr_obj);
+	return true;
+}
+
+/**
+ * jt215m_dump_rgn_in_vm() - JT215M debug: dump datasets mapped in @vm_ctx.
+ * @pvr_file: Owner of the HWRT datasets.
+ * @vm_ctx: VM context about to be destroyed.
+ *
+ * Run 12 showed Mesa destroys its VM context (DRM_IOCTL_PVR_DESTROY_VM_CONTEXT)
+ * before the RT buffers would otherwise be released, and by file teardown the
+ * mappings are already gone. Hook this into the destroy path while the
+ * mappings still exist.
+ */
+void jt215m_dump_rgn_in_vm(struct pvr_file *pvr_file, struct pvr_vm_context *vm_ctx)
+{
+	struct pvr_hwrt_dataset *hwrt;
+	unsigned long handle;
+
+	if (!jt215m_rgn_dump)
+		return;
+
+	xa_for_each(&pvr_file->hwrt_handles, handle, hwrt) {
+		unsigned int rtd;
+
+		for (rtd = 0; rtd < ARRAY_SIZE(hwrt->data); rtd++) {
+			if (jt215m_addr_in_vm(vm_ctx,
+					       hwrt->data[rtd].data.rgn_header_dev_addr) ||
+			    jt215m_addr_in_vm(vm_ctx,
+					      hwrt->data[rtd].data.tail_ptrs_dev_addr)) {
+				if (!jt215m_rgn_dump)
+					return;
+				jt215m_rgn_dump--;
+				jt215m_dump_rgn_body(pvr_file, hwrt);
+				break;
 			}
 		}
 	}
