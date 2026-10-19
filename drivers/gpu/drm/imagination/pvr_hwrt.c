@@ -296,21 +296,33 @@ static unsigned int jt215m_rgn_dump;
 module_param(jt215m_rgn_dump, uint, 0644);
 
 static u8 *
-jt215m_vmap_dev_addr(struct pvr_file *pvr_file, struct pvr_hwrt_dataset *hwrt,
+jt215m_vmap_dev_addr(struct pvr_file *pvr_file,
+		     struct pvr_vm_context *vm_ctx,
+		     struct pvr_hwrt_dataset *hwrt,
 		     u64 dev_addr, unsigned int rtd, const char *what,
 		     u64 *size_out, struct pvr_gem_object **obj_out)
 {
 	struct pvr_gem_object *pvr_obj = NULL;
-	struct pvr_vm_context *vm_ctx;
+	struct pvr_vm_context *ctx;
 	unsigned long idx;
 	u64 map_off = 0, map_size = 0;
 	u8 *map;
 
-	xa_for_each(&pvr_file->vm_ctx_handles, idx, vm_ctx) {
+	/*
+	 * Prefer the caller's context (the VM-destroy path runs after the
+	 * context was erased from the file's table, so iteration would not
+	 * find it); otherwise try every context of the file.
+	 */
+	if (vm_ctx) {
 		pvr_obj = pvr_vm_find_gem_object(vm_ctx, dev_addr, &map_off,
-						&map_size);
-		if (pvr_obj)
-			break;
+						 &map_size);
+	} else {
+		xa_for_each(&pvr_file->vm_ctx_handles, idx, ctx) {
+			pvr_obj = pvr_vm_find_gem_object(ctx, dev_addr,
+							 &map_off, &map_size);
+			if (pvr_obj)
+				break;
+		}
 	}
 	if (!pvr_obj) {
 		drm_info(from_pvr_device(hwrt->pvr_dev),
@@ -338,6 +350,7 @@ jt215m_vmap_dev_addr(struct pvr_file *pvr_file, struct pvr_hwrt_dataset *hwrt,
 
 static void
 jt215m_dump_rgn_headers(struct pvr_file *pvr_file,
+			     struct pvr_vm_context *vm_ctx,
 			struct pvr_hwrt_dataset *hwrt, unsigned int rtd)
 {
 	struct drm_device *drm_dev = from_pvr_device(hwrt->pvr_dev);
@@ -354,7 +367,7 @@ jt215m_dump_rgn_headers(struct pvr_file *pvr_file,
 		return;
 	}
 
-	buf = jt215m_vmap_dev_addr(pvr_file, hwrt, dev_addr, rtd,
+	buf = jt215m_vmap_dev_addr(pvr_file, vm_ctx, hwrt, dev_addr, rtd,
 				   "rgn_header_dev_addr", &size, &pvr_obj);
 	if (!buf)
 		return;
@@ -438,7 +451,8 @@ jt215m_dump_rgn_headers(struct pvr_file *pvr_file,
  * ioctl and from file teardown.
  */
 static void
-jt215m_dump_rgn_body(struct pvr_file *pvr_file, struct pvr_hwrt_dataset *hwrt)
+jt215m_dump_rgn_body(struct pvr_file *pvr_file, struct pvr_vm_context *vm_ctx,
+			     struct pvr_hwrt_dataset *hwrt)
 {
 	unsigned int rtd;
 
@@ -449,14 +463,14 @@ jt215m_dump_rgn_body(struct pvr_file *pvr_file, struct pvr_hwrt_dataset *hwrt)
 		    (!addr || addr == hwrt->data[0].data.rgn_header_dev_addr))
 			continue;
 
-		jt215m_dump_rgn_headers(pvr_file, hwrt, rtd);
+		jt215m_dump_rgn_headers(pvr_file, vm_ctx, hwrt, rtd);
 
 		if (hwrt->data[rtd].data.tail_ptrs_dev_addr) {
 			struct pvr_gem_object *pvr_obj;
 			u64 size = 0;
 			u8 *buf;
 
-			buf = jt215m_vmap_dev_addr(pvr_file, hwrt,
+			buf = jt215m_vmap_dev_addr(pvr_file, vm_ctx, hwrt,
 						   hwrt->data[rtd].data.tail_ptrs_dev_addr,
 						   rtd, "tail_ptrs_dev_addr", &size, &pvr_obj);
 			if (buf) {
@@ -483,7 +497,7 @@ void jt215m_dump_rgn(struct pvr_file *pvr_file, struct pvr_hwrt_dataset *hwrt)
 		return;
 	jt215m_rgn_dump--;
 
-	jt215m_dump_rgn_body(pvr_file, hwrt);
+	jt215m_dump_rgn_body(pvr_file, NULL, hwrt);
 }
 
 static bool
@@ -532,7 +546,7 @@ void jt215m_dump_rgn_in_vm(struct pvr_file *pvr_file, struct pvr_vm_context *vm_
 				if (!jt215m_rgn_dump)
 					return;
 				jt215m_rgn_dump--;
-				jt215m_dump_rgn_body(pvr_file, hwrt);
+				jt215m_dump_rgn_body(pvr_file, vm_ctx, hwrt);
 				break;
 			}
 		}
