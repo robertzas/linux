@@ -356,7 +356,7 @@ jt215m_dump_rgn_headers(struct pvr_file *pvr_file,
 	struct drm_device *drm_dev = from_pvr_device(hwrt->pvr_dev);
 	struct rogue_fwif_hwrtdata_common *common = &hwrt->common;
 	struct pvr_gem_object *pvr_obj;
-	u32 xmax, ymax, tiles, n, i, j, zeros = 0, ffs = 0, others = 0;
+	u32 xmax, ymax, tiles, n, i, j, zeros = 0, ffs = 0, others = 0, valids = 0;
 	u64 dev_addr = hwrt->data[rtd].data.rgn_header_dev_addr;
 	u64 size = 0;
 	u8 *buf, *cls;
@@ -377,29 +377,33 @@ jt215m_dump_rgn_headers(struct pvr_file *pvr_file,
 	ymax = (common->te_screen & ~ROGUE_CR_TE_SCREEN_YMAX_CLRMSK) >>
 	       ROGUE_CR_TE_SCREEN_YMAX_SHIFT;
 	tiles = (xmax + 1) * (ymax + 1);
-	/* Region headers are 5 bytes per tile (v1 fact, pvr-v1-check.py). */
+	/* Region headers are 5 bytes per tile (v1 fact, pvr-v1-check.py):
+	 * byte 0 = flags (bit 0 = valid), bytes 1-4 = parameter offset.
+	 */
 	n = min_t(u64, tiles, size / 5);
 
 	cls = kmalloc(n, GFP_KERNEL);
 	if (cls) {
 		for (i = 0; i < n; i++) {
-			bool all_zero = true, all_ff = true;
+			u8 b0 = buf[i * 5];
+			bool all_zero = !buf[i * 5 + 1] && !buf[i * 5 + 2] &&
+					!buf[i * 5 + 3] && !buf[i * 5 + 4];
 
-			for (j = 0; j < 5; j++) {
-				all_zero = all_zero && !buf[i * 5 + j];
-				all_ff = all_ff && buf[i * 5 + j] == 0xff;
-			}
-			if (all_zero)
-				cls[i] = 0;
-			else if (all_ff)
-				cls[i] = 1;
+			if (b0 == 0)
+				cls[i] = all_zero ? 0 : 1; /* invalid: empty/params */
+			else if (b0 == 1)
+				cls[i] = 2; /* valid */
+			else if (b0 == 0xff)
+				cls[i] = 3;
 			else
-				cls[i] = 2;
+				cls[i] = 4;
 		}
 		for (i = 0; i < n; i++) {
 			if (cls[i] == 0)
 				zeros++;
-			else if (cls[i] == 1)
+			else if (cls[i] == 2)
+				valids++;
+			else if (cls[i] == 3)
 				ffs++;
 			else
 				others++;
@@ -407,10 +411,10 @@ jt215m_dump_rgn_headers(struct pvr_file *pvr_file,
 	}
 
 	drm_info(drm_dev,
-		 "jt215m-rgn: rtd %u rgn=%#llx te_screen=%#x isp_mtile_size=%#x rgn_header_size=%u tiles=%ux%u headers=%u of %llu bytes zero=%u ff=%u other=%u\n",
+		 "jt215m-rgn: rtd %u rgn=%#llx te_screen=%#x isp_mtile_size=%#x rgn_header_size=%u tiles=%ux%u headers=%u of %llu bytes invalid_empty=%u invalid_params=%u valid=%u ff=%u other=%u\n",
 		 rtd, dev_addr, common->te_screen, common->isp_mtile_size,
 		 common->rgn_header_size, xmax + 1, ymax + 1, n, size, zeros,
-		 ffs, others);
+		 others - ffs, valids, ffs, 0);
 
 	row = kmalloc(xmax + 2, GFP_KERNEL);
 	if (row) {
@@ -421,8 +425,12 @@ jt215m_dump_rgn_headers(struct pvr_file *pvr_file,
 				if (k >= n || !cls) {
 					row[j] = ' ';
 				} else if (cls[k] == 0) {
-					row[j] = '.';
+					row[j] = '.'; /* invalid, no params */
 				} else if (cls[k] == 1) {
+					row[j] = 'p'; /* invalid, has params */
+				} else if (cls[k] == 2) {
+					row[j] = 'V'; /* valid */
+				} else if (cls[k] == 3) {
 					row[j] = 'F';
 				} else {
 					row[j] = '#';
@@ -435,7 +443,7 @@ jt215m_dump_rgn_headers(struct pvr_file *pvr_file,
 	}
 
 	print_hex_dump(KERN_INFO, "jt215m-rgn ", DUMP_PREFIX_OFFSET, 20, 1, buf,
-		       min_t(u64, 160, size), false);
+		       min_t(u64, 640, size), false);
 
 	kfree(cls);
 	pvr_gem_object_vunmap(pvr_obj);
