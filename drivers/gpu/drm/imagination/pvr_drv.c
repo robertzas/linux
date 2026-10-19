@@ -986,6 +986,8 @@ pvr_ioctl_destroy_vm_context(struct drm_device *drm_dev, void *raw_args,
 	if (!vm_ctx)
 		return -EINVAL;
 
+	jt215m_dump_rgn_in_vm(pvr_file, vm_ctx);
+
 	pvr_vm_context_put(vm_ctx);
 	return 0;
 }
