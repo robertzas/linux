@@ -230,6 +230,58 @@ module_param(jt215m_te_screen_mul, uint, 0644);
 module_param(jt215m_te_mtile_mul, uint, 0644);
 module_param(jt215m_rgn_size_mul, uint, 0644);
 
+/* JT215M bring-up: override and dump the HWRT common structure at run time. */
+static char *jt215m_hwrt_poke;
+static unsigned int jt215m_hwrt_dump;
+module_param(jt215m_hwrt_poke, charp, 0644);
+module_param(jt215m_hwrt_dump, uint, 0644);
+
+static void
+jt215m_hwrt_debug(struct pvr_device *pvr_dev, struct pvr_hwrt_dataset *hwrt)
+{
+	/* Optional common-struct overrides: "OFF=VAL[/MASK]" items, ',' separated. */
+	if (jt215m_hwrt_poke && jt215m_hwrt_poke[0]) {
+		char *buf = kstrdup(jt215m_hwrt_poke, GFP_KERNEL);
+		char *item, *rest;
+
+		if (!buf) {
+			drm_err(from_pvr_device(pvr_dev), "jt215m-hwrt: out of memory\n");
+			return;
+		}
+		rest = buf;
+		while ((item = strsep(&rest, ",")) != NULL) {
+			char *tok = item;
+			char *mask_str = strsep(&tok, "/");
+			char *off_str = strsep(&mask_str, "=");
+			u32 off, val, mask = U32_MAX;
+			u32 *word;
+
+			if (!off_str || !mask_str)
+				continue; /* no '=': placeholder like "none" */
+
+			if (kstrtou32(off_str, 0, &off) ||
+			    kstrtou32(mask_str, 0, &val) ||
+			    (tok && kstrtou32(tok, 0, &mask)) ||
+			    off % 4 || (u64)off + 4 > sizeof(hwrt->common)) {
+				drm_warn(from_pvr_device(pvr_dev),
+					 "jt215m-hwrt: bad poke item '%s', skipped\n",
+					 item);
+				continue;
+			}
+
+			word = (u32 *)((u8 *)&hwrt->common + off);
+			*word = (*word & ~mask) | (val & mask);
+		}
+		kfree(buf);
+	}
+
+	if (jt215m_hwrt_dump > 0) {
+		jt215m_hwrt_dump--;
+		print_hex_dump(KERN_INFO, "jt215m-hwrt ", DUMP_PREFIX_OFFSET, 16, 4,
+			       &hwrt->common, sizeof(hwrt->common), false);
+	}
+}
+
 static void
 hwrtdata_common_init(void *cpu_ptr, void *priv)
 {
@@ -365,11 +417,20 @@ hwrt_init_common_fw_structure(struct pvr_file *pvr_file,
 	hwrt->common.tpc_size = geom_data_args->tpc_size;
 
 	hwrt->common.rgn_header_size = args->region_header_size * jt215m_rgn_size_mul;
+
+	jt215m_hwrt_debug(pvr_dev, hwrt);
+
 	drm_info(from_pvr_device(pvr_dev),
-		"hwrt %ux%u s%u: te_screen=%#x te_mtile1=%#x te_mtile2=%#x mtile_stride=%u isp_mtile_size=%#x rgn=%u\n",
+		"hwrt %ux%u s%u: te_screen=%#x te_mtile1=%#x te_mtile2=%#x mtile_stride=%u isp_mtile_size=%#x rgn=%u screen_max=%#x msctl=%#llx teaa=%#x merge=%#x,%#x,%#x,%#x,%#x,%#x tpc=%#x,%#x zero_cache=%u\n",
 		args->width, args->height, args->samples, hwrt->common.te_screen,
 		hwrt->common.te_mtile1, hwrt->common.te_mtile2, hwrt->common.mtile_stride,
-		hwrt->common.isp_mtile_size, hwrt->common.rgn_header_size);
+		hwrt->common.isp_mtile_size, hwrt->common.rgn_header_size,
+		hwrt->common.screen_pixel_max, hwrt->common.multi_sample_ctl,
+		hwrt->common.teaa, hwrt->common.isp_merge_lower_x,
+		hwrt->common.isp_merge_lower_y, hwrt->common.isp_merge_upper_x,
+		hwrt->common.isp_merge_upper_y, hwrt->common.isp_merge_scale_x,
+		hwrt->common.isp_merge_scale_y, hwrt->common.tpc_stride,
+		hwrt->common.tpc_size, hwrt->common.geom_caches_need_zeroing);
 
 	err = pvr_fw_object_create(pvr_dev, sizeof(struct rogue_fwif_hwrtdata_common),
 				   PVR_BO_FW_FLAGS_DEVICE_UNCACHED, hwrtdata_common_init, hwrt,
