@@ -231,6 +231,13 @@ module_param(jt215m_te_screen_mul, uint, 0644);
 module_param(jt215m_te_mtile_mul, uint, 0644);
 module_param(jt215m_rgn_size_mul, uint, 0644);
 
+/*
+ * JT215M bring-up: extra per-RT data flags (HWRTDATA_*) for new datasets, e.g. 0x10 =
+ * HWRTDATA_DISABLE_TILE_REORDERING. 0 = unchanged.
+ */
+static unsigned int jt215m_rtd_flags;
+module_param(jt215m_rtd_flags, uint, 0644);
+
 /* JT215M bring-up: override and dump the HWRT common structure at run time. */
 static char *jt215m_hwrt_poke;
 static unsigned int jt215m_hwrt_dump;
@@ -753,6 +760,7 @@ hwrt_data_init_fw_structure(struct pvr_file *pvr_file,
 	hwrt_data->data.pm_mlist_dev_addr = rt_data_args->pm_mlist_dev_addr;
 	hwrt_data->data.macrotile_array_dev_addr = rt_data_args->macrotile_array_dev_addr;
 	hwrt_data->data.rgn_header_dev_addr = rt_data_args->region_header_dev_addr;
+	hwrt_data->data.hwrt_data_flags |= READ_ONCE(jt215m_rtd_flags);
 
 	rta_ctl = &hwrt_data->data.rta_ctl;
 

@@ -408,6 +408,13 @@ fw_sysinit_init(void *cpu_ptr, void *priv)
 
 #define ROGUE_FWIF_SLC_MIN_SIZE_FOR_DM_OVERLAP_KB 4
 
+/*
+ * JT215M bring-up (parameter format v1 experiments): extra FW config flags
+ * (ROGUE_FWIF_INICFG_*), set at module load. 0 = unchanged.
+ */
+static unsigned int jt215m_fw_config;
+module_param(jt215m_fw_config, uint, 0444);
+
 static void
 fw_sysdata_init(void *cpu_ptr, void *priv)
 {
@@ -421,7 +428,7 @@ fw_sysdata_init(void *cpu_ptr, void *priv)
 	if (slc_size_in_kilobytes < ROGUE_FWIF_SLC_MIN_SIZE_FOR_DM_OVERLAP_KB)
 		config_flags |= ROGUE_FWIF_INICFG_DISABLE_DM_OVERLAP;
 
-	fwif_sysdata->config_flags = config_flags;
+	fwif_sysdata->config_flags = config_flags | jt215m_fw_config;
 }
 
 static void
