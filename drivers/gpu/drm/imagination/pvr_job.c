@@ -512,6 +512,18 @@ create_job(struct pvr_device *pvr_dev,
 		}
 	}
 
+	/*
+	 * JT215M bring-up (parameter format v1 experiments): when a dataset
+	 * receives its second geometry job, the first frame's region headers
+	 * are complete while the app (and its VM mappings) is still alive -
+	 * the only reliable place to observe the headers. Debug only.
+	 */
+	if (args->type == DRM_PVR_JOB_TYPE_GEOMETRY && job->hwrt) {
+		job->hwrt->hwrt->jt215m_geom_kicks++;
+		if (job->hwrt->hwrt->jt215m_geom_kicks > 1)
+			jt215m_dump_rgn(pvr_file, job->hwrt->hwrt);
+	}
+
 	err = pvr_job_fw_cmd_init(job, args);
 	if (err)
 		goto err_put_job;

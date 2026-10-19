@@ -67,6 +67,11 @@ struct pvr_hwrt_dataset {
 	/** @common: Common HWRT data. */
 	struct rogue_fwif_hwrtdata_common common;
 
+	/* JT215M bring-up debug (SPEC P9.0): geometry jobs submitted against
+	 * this dataset; the second submission triggers a region header dump.
+	 */
+	unsigned int jt215m_geom_kicks;
+
 	/** @data: HWRT data structures belonging to this set. */
 	struct pvr_hwrt_data data[ROGUE_FWIF_NUM_RTDATAS];
 
