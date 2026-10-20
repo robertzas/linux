@@ -35,6 +35,7 @@
 
 static bool nowayout = WATCHDOG_NOWAYOUT;
 static unsigned int timeout;
+static bool start_at_boot;
 
 /*
  * This structure stores the register offsets for different variants
@@ -292,6 +293,7 @@ static int sunxi_wdt_probe(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 	struct sunxi_wdt_dev *sunxi_wdt;
 	unsigned int running_timeout;
+	bool start = start_at_boot;
 	int err;
 
 	sunxi_wdt = devm_kzalloc(dev, sizeof(*sunxi_wdt), GFP_KERNEL);
@@ -323,7 +325,14 @@ static int sunxi_wdt_probe(struct platform_device *pdev)
 		running_timeout = sunxi_wdt_get_timeout(&sunxi_wdt->wdt_dev);
 		if (running_timeout)
 			sunxi_wdt->wdt_dev.timeout = running_timeout;
+		start = true;
+	}
 
+	/*
+	 * A watchdog running at boot is pinged by the core until userspace opens
+	 * it, and resets the system after watchdog.open_timeout if nobody does.
+	 */
+	if (start) {
 		err = sunxi_wdt_start(&sunxi_wdt->wdt_dev);
 		if (err)
 			return err;
@@ -351,6 +360,9 @@ static struct platform_driver sunxi_wdt_driver = {
 };
 
 module_platform_driver(sunxi_wdt_driver);
+
+module_param(start_at_boot, bool, 0);
+MODULE_PARM_DESC(start_at_boot, "Start the watchdog at probe, as if the bootloader had");
 
 module_param(timeout, uint, 0);
 MODULE_PARM_DESC(timeout, "Watchdog heartbeat in seconds");
