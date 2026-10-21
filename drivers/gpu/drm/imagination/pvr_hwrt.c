@@ -301,6 +301,9 @@ jt215m_hwrt_debug(struct pvr_device *pvr_dev, struct pvr_hwrt_dataset *hwrt)
  */
 static unsigned int jt215m_rgn_dump;
 module_param(jt215m_rgn_dump, uint, 0644);
+/* Bytes of the region header array printed in hex (default 640 = the first 128 headers). */
+static unsigned int jt215m_rgn_dump_bytes = 640;
+module_param(jt215m_rgn_dump_bytes, uint, 0644);
 
 static u8 *
 jt215m_vmap_dev_addr(struct pvr_file *pvr_file,
@@ -450,7 +453,7 @@ jt215m_dump_rgn_headers(struct pvr_file *pvr_file,
 	}
 
 	print_hex_dump(KERN_INFO, "jt215m-rgn ", DUMP_PREFIX_OFFSET, 20, 1, buf,
-		       min_t(u64, 640, size), false);
+		       min_t(u64, jt215m_rgn_dump_bytes, size), false);
 
 	kfree(cls);
 	pvr_gem_object_vunmap(pvr_obj);
