@@ -17,7 +17,8 @@
 static const struct drm_mode_config_funcs sun4i_de_mode_config_funcs = {
 	.atomic_check		= drm_atomic_helper_check,
 	.atomic_commit		= drm_atomic_helper_commit,
-	.fb_create		= drm_gem_fb_create,
+	/* dirty: fbdev's shadow-buffer blits reach the non-coherent buffer via damage */
+	.fb_create		= drm_gem_fb_create_with_dirty,
 };
 
 static const struct drm_mode_config_helper_funcs sun4i_de_mode_config_helpers = {

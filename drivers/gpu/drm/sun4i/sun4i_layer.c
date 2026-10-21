@@ -9,6 +9,7 @@
 #include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_blend.h>
+#include <drm/drm_fb_dma_helper.h>
 #include <drm/drm_gem_atomic_helper.h>
 
 #include "sun4i_backend.h"
@@ -91,6 +92,11 @@ static void sun4i_backend_layer_atomic_update(struct drm_plane *plane,
 	struct sun4i_frontend *frontend = backend->frontend;
 
 	sun4i_backend_cleanup_layer(backend, layer->id);
+
+	if (new_state->fb)
+		drm_fb_dma_sync_non_coherent(plane->dev,
+					     drm_atomic_get_old_plane_state(state, plane),
+					     new_state);
 
 	if (layer_state->uses_frontend) {
 		sun4i_frontend_init(frontend);
