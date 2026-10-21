@@ -193,6 +193,14 @@ static inline void validate_fs_switch(struct fs_struct *old_fs)
 	if (old_fs != userspace_init_fs)
 		return;
 	pr_warn("VFS: Pid 1 stopped sharing filesystem state\n");
+	/*
+	 * JT215M: Android's init unshares its mount namespace while its
+	 * property service thread still uses this fs_struct; reverting it to
+	 * nullfs breaks every path lookup of that thread. Keep the old state,
+	 * as kernels before this check did.
+	 */
+	if (IS_ENABLED(CONFIG_ANDROID_BINDER_IPC))
+		return;
 	set_fs_root(userspace_init_fs, &init_fs.root);
 	set_fs_pwd(userspace_init_fs, &init_fs.root);
 }
