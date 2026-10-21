@@ -1290,8 +1290,7 @@ pvr_fw_object_create_and_map_common(struct pvr_device *pvr_dev, size_t size,
 	fw_obj->gem = pvr_gem_object_create(pvr_dev, size, flags);
 	if (IS_ERR(fw_obj->gem)) {
 		err = PTR_ERR(fw_obj->gem);
-		fw_obj->gem = NULL;
-		goto err_put_object;
+		goto err_free_object;
 	}
 
 	err = pvr_fw_object_fw_map(pvr_dev, fw_obj, dev_addr);
@@ -1317,6 +1316,11 @@ pvr_fw_object_create_and_map_common(struct pvr_device *pvr_dev, size_t size,
 
 err_put_object:
 	pvr_fw_object_destroy(fw_obj);
+
+	return ERR_PTR(err);
+
+err_free_object:
+	kfree(fw_obj);
 
 	return ERR_PTR(err);
 }
