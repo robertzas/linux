@@ -2180,6 +2180,17 @@ static void security_load_policycaps(struct selinux_policy *policy)
 		WRITE_ONCE(selinux_state.policycap[i],
 			ebitmap_get_bit(&p->policycaps, i));
 
+	/*
+	 * Android 17's policy writes its memfd rules for class memfd_file but
+	 * does not declare the memfd_class capability; without it every memfd
+	 * (ashmem's replacement) is a plain tmpfs file and denied.
+	 */
+	if (IS_ENABLED(CONFIG_ANDROID_BINDER_IPC) &&
+	    symtab_search(&p->p_classes, "memfd_file")) {
+		WRITE_ONCE(selinux_state.policycap[POLICYDB_CAP_MEMFD_CLASS], true);
+		pr_info("SELinux:  memfd_file class defined, memfd_class enabled\n");
+	}
+
 	for (i = 0; i < ARRAY_SIZE(selinux_policycap_names); i++)
 		pr_info("SELinux:  policy capability %s=%d\n",
 			selinux_policycap_names[i],
