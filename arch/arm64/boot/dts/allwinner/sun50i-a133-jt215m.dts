@@ -3,7 +3,8 @@
  * JT215M-H01 photo frame (Allwinner A133), board DT for mainline (frame_lineagos
  * SPEC P9.1). Values from the stock DT and the live regulator state on stock
  * (frame_lineagos notes/p9.1/). Bring-up stage: every rail stock keeps on is
- * always-on at the voltage stock set; CPU DVFS, brightness control and audio come later.
+ * always-on at the voltage stock set (the CPU rail follows stock's OPPs); brightness
+ * control and audio come later.
  */
 
 /dts-v1/;
@@ -12,6 +13,7 @@
 
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/thermal/thermal.h>
 
 / {
 	model = "JT215M-H01";
@@ -74,6 +76,119 @@
 		compatible = "mmc-pwrseq-simple";
 		reset-gpios = <&r_pio 0 5 GPIO_ACTIVE_LOW>;	/* PL5 */
 		post-power-on-delay-ms = <50>;
+	};
+
+	/*
+	 * Stock's OPPs for this chip's speed bin (b0 of its opp_l_table, the voltages its
+	 * cpufreq sets, measured on DCDC2). Unsuffixed opp-microvolt: the speed grade the
+	 * driver reads has no say over these.
+	 */
+	cpu_opp_table: opp-table-cpu {
+		compatible = "allwinner,sun50i-a100-operating-points";
+		nvmem-cells = <&cpu_speed_grade>;
+		opp-shared;
+
+		opp-408000000 {
+			clock-latency-ns = <244144>; /* 8 32k periods */
+			opp-hz = /bits/ 64 <408000000>;
+			opp-microvolt = <900000>;
+		};
+
+		opp-600000000 {
+			clock-latency-ns = <244144>;
+			opp-hz = /bits/ 64 <600000000>;
+			opp-microvolt = <900000>;
+		};
+
+		opp-816000000 {
+			clock-latency-ns = <244144>;
+			opp-hz = /bits/ 64 <816000000>;
+			opp-microvolt = <900000>;
+		};
+
+		opp-1008000000 {
+			clock-latency-ns = <244144>;
+			opp-hz = /bits/ 64 <1008000000>;
+			opp-microvolt = <980000>;
+		};
+
+		opp-1200000000 {
+			clock-latency-ns = <244144>;
+			opp-hz = /bits/ 64 <1200000000>;
+			opp-microvolt = <1020000>;
+		};
+
+		opp-1320000000 {
+			clock-latency-ns = <244144>;
+			opp-hz = /bits/ 64 <1320000000>;
+			opp-microvolt = <1060000>;
+		};
+
+		opp-1416000000 {
+			clock-latency-ns = <244144>;
+			opp-hz = /bits/ 64 <1416000000>;
+			opp-microvolt = <1100000>;
+		};
+
+		opp-1512000000 {
+			clock-latency-ns = <244144>;
+			opp-hz = /bits/ 64 <1512000000>;
+			opp-microvolt = <1180000>;
+		};
+	};
+};
+
+&cpu0 {
+	cpu-supply = <&reg_dcdc2>;
+	operating-points-v2 = <&cpu_opp_table>;
+	#cooling-cells = <2>;
+};
+
+&cpu1 {
+	cpu-supply = <&reg_dcdc2>;
+	operating-points-v2 = <&cpu_opp_table>;
+	#cooling-cells = <2>;
+};
+
+&cpu2 {
+	cpu-supply = <&reg_dcdc2>;
+	operating-points-v2 = <&cpu_opp_table>;
+	#cooling-cells = <2>;
+};
+
+&cpu3 {
+	cpu-supply = <&reg_dcdc2>;
+	operating-points-v2 = <&cpu_opp_table>;
+	#cooling-cells = <2>;
+};
+
+/* Stock's CPU trips: throttle at 90 °C, critical at 110 °C. */
+&{/thermal-zones/cpu-thermal} {
+	polling-delay-passive = <500>;
+	polling-delay = <1000>;
+
+	trips {
+		cpu_alert: cpu-alert {
+			temperature = <90000>;
+			hysteresis = <2000>;
+			type = "passive";
+		};
+
+		cpu-crit {
+			temperature = <110000>;
+			hysteresis = <0>;
+			type = "critical";
+		};
+	};
+
+	cooling-maps {
+		map0 {
+			trip = <&cpu_alert>;
+			cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
 	};
 };
 
@@ -245,7 +360,7 @@
 	regulator-name = "vcc-io-emmc";
 };
 
-/* CPU rail: stock's cpufreq moves it between 1.06 and 1.18 V; no DVFS here yet. */
+/* CPU rail: 0.90-1.18 V with the OPPs above. */
 &reg_dcdc2 {
 	regulator-always-on;
 	regulator-min-microvolt = <810000>;
