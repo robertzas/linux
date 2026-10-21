@@ -40,6 +40,19 @@
 			#power-domain-cells = <0>;
 		};
 
+		/* A100/A133 PWM: the D1 register layout, 16 channels. */
+		pwm: pwm@300a000 {
+			compatible = "allwinner,sun50i-a100-pwm",
+				     "allwinner,sun20i-d1-pwm";
+			reg = <0x0300a000 0x400>;
+			clocks = <&ccu CLK_BUS_PWM>, <&dcxo24M>, <&ccu CLK_APB1>;
+			clock-names = "bus", "hosc", "apb";
+			resets = <&ccu RST_BUS_PWM>;
+			allwinner,npwms = <16>;
+			#pwm-cells = <3>;
+			status = "disabled";
+		};
+
 		gpu: gpu@1800000 {
 			compatible = "allwinner,sun50i-a133-gpu", "img,img-ge8300",
 				     "img,img-rogue";

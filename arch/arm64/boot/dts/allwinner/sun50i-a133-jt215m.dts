@@ -3,8 +3,8 @@
  * JT215M-H01 photo frame (Allwinner A133), board DT for mainline (frame_lineagos
  * SPEC P9.1). Values from the stock DT and the live regulator state on stock
  * (frame_lineagos notes/p9.1/). Bring-up stage: every rail stock keeps on is
- * always-on at the voltage stock set (the CPU rail follows stock's OPPs); brightness
- * control and audio come later.
+ * always-on at the voltage stock set (the CPU rail follows stock's OPPs); audio comes
+ * later.
  */
 
 /dts-v1/;
@@ -24,15 +24,14 @@
 		mmc1 = &mmc1;
 	};
 
-	/*
-	 * Bring-up: the A133's PWM has no mainline driver yet, so the backlight is
-	 * switched (stock lcd_bl_en, PB8); the PWM keeps running as the stock kernel
-	 * left it (clk_ignore_unused). A gpio-hog on PD23 breaks the whole pin controller.
-	 */
+	/* Stock lcd0: PWM0 at 50 kHz, active high, lcd_bl_en on PB8, brightness 0-255. */
 	backlight: backlight {
-		compatible = "gpio-backlight";
-		gpios = <&pio 1 8 GPIO_ACTIVE_HIGH>;	/* PB8 */
-		default-on;
+		compatible = "pwm-backlight";
+		pwms = <&pwm 0 20000 0>;
+		enable-gpios = <&pio 1 8 GPIO_ACTIVE_HIGH>;	/* PB8 */
+		brightness-levels = <0 255>;
+		num-interpolated-steps = <255>;
+		default-brightness-level = <154>;
 	};
 
 	/* 21.5" 1920x1080 dual-link LVDS panel, timings from stock lcd0 */
@@ -208,6 +207,11 @@
 		function = "uart1";
 	};
 
+	pwm0_pd23_pin: pwm0-pd23-pin {
+		pins = "PD23";
+		function = "pwm0";
+	};
+
 	lvds0_pins: lvds0-pins {
 		pins = "PD0", "PD1", "PD2", "PD3", "PD4",
 		       "PD5", "PD6", "PD7", "PD8", "PD9";
@@ -219,6 +223,12 @@
 		       "PD15", "PD16", "PD17", "PD18", "PD19";
 		function = "lvds1";
 	};
+};
+
+&pwm {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm0_pd23_pin>;
+	status = "okay";
 };
 
 &de {
