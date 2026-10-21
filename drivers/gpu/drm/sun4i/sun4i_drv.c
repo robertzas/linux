@@ -42,6 +42,25 @@ static int drm_sun4i_gem_dumb_create(struct drm_file *file_priv,
 	return drm_gem_dma_dumb_create_internal(file_priv, drm, args);
 }
 
+/*
+ * Cached CPU mappings: software renderers (and Android's dumb-buffer gralloc) read back what
+ * they draw, which is very slow through write-combined mappings. The layers flush the CPU
+ * caches before scanout (drm_fb_dma_sync_non_coherent()).
+ */
+static struct drm_gem_object *sun4i_drv_gem_create_object(struct drm_device *drm,
+							   size_t size)
+{
+	struct drm_gem_dma_object *obj;
+
+	obj = kzalloc_obj(*obj);
+	if (!obj)
+		return ERR_PTR(-ENOMEM);
+
+	obj->map_noncoherent = true;
+
+	return &obj->base;
+}
+
 DEFINE_DRM_GEM_DMA_FOPS(sun4i_drv_fops);
 
 static const struct drm_driver sun4i_drv_driver = {
@@ -55,6 +74,7 @@ static const struct drm_driver sun4i_drv_driver = {
 	.minor			= 0,
 
 	/* GEM Operations */
+	.gem_create_object	= sun4i_drv_gem_create_object,
 	DRM_GEM_DMA_DRIVER_OPS_WITH_DUMB_CREATE(drm_sun4i_gem_dumb_create),
 	DRM_FBDEV_DMA_DRIVER_OPS,
 };
