@@ -15,7 +15,9 @@ properties:
     oneOf:
       - const: allwinner,sun20i-d1-pwm
       - items:
-          - const: allwinner,sun50i-r329-pwm
+          - enum:
+              - allwinner,sun50i-a100-pwm
+              - allwinner,sun50i-r329-pwm
           - const: allwinner,sun20i-d1-pwm
 
   reg:
@@ -42,7 +44,7 @@ properties:
   allwinner,npwms:
     $ref: /schemas/types.yaml#/definitions/uint32
     description: The number of PWM channels configured for this instance
-    enum: [6, 8, 9]
+    enum: [6, 8, 9, 16]
 
 allOf:
   - $ref: pwm.yaml#
@@ -51,7 +53,9 @@ allOf:
       properties:
         compatible:
           contains:
-            const: allwinner,sun50i-r329-pwm
+            enum:
+              - allwinner,sun50i-a100-pwm
+              - allwinner,sun50i-r329-pwm
 
     then:
       required:
