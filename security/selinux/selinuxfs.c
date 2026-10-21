@@ -212,6 +212,15 @@ static const struct file_operations sel_handle_unknown_ops = {
 	.llseek		= generic_file_llseek,
 };
 
+/* JT215M debug (P9.6): trace userspace AVC queries, at most 60 lines per boot. */
+static atomic_t jt_dbg_lines = ATOMIC_INIT(0);
+#define jt_dbg(fmt, ...)							\
+	do {								\
+		if (atomic_inc_return(&jt_dbg_lines) <= 60)		\
+			pr_info("jt215m-sel: %s[%d] " fmt, current->comm,	\
+				task_pid_nr(current), ##__VA_ARGS__);	\
+	} while (0)
+
 static int sel_open_handle_status(struct inode *inode, struct file *filp)
 {
 	struct page    *status = selinux_kernel_status_page();
@@ -245,6 +254,8 @@ static int sel_mmap_handle_status(struct file *filp,
 	BUG_ON(!status);
 
 	/* only allows one page from the head */
+	jt_dbg("status mmap pgoff %lu size %lu flags %#lx\n", vma->vm_pgoff, size,
+	       (unsigned long)vma->vm_flags);
 	if (vma->vm_pgoff > 0 || size != PAGE_SIZE)
 		return -EIO;
 	/* disallow writable mapping */
@@ -762,8 +773,11 @@ static ssize_t selinux_transaction_write(struct file *file, const char __user *b
 		return -EINVAL;
 
 	data = simple_transaction_get(file, buf, size);
-	if (IS_ERR(data))
+	if (IS_ERR(data)) {
+		jt_dbg("transaction ino %lu size %zu: get failed %ld\n", (unsigned long)ino,
+		       size, PTR_ERR(data));
 		return PTR_ERR(data);
+	}
 
 	rv = write_op[ino](file, data, size);
 	if (rv > 0) {
@@ -822,6 +836,8 @@ static ssize_t sel_write_access(struct file *file, char *buf, size_t size)
 		goto out;
 
 	security_compute_av_user(ssid, tsid, tclass, &avd);
+	jt_dbg("access %s %s %hu: allowed %#x flags %#x\n", scon, tcon, tclass,
+	       avd.allowed, avd.flags);
 
 	length = scnprintf(buf, SIMPLE_TRANSACTION_LIMIT,
 			  "%x %x %x %x %u %x",
@@ -829,6 +845,8 @@ static ssize_t sel_write_access(struct file *file, char *buf, size_t size)
 			  avd.auditallow, avd.auditdeny,
 			  avd.seqno, avd.flags);
 out:
+	if (length < 0)
+		jt_dbg("access failed %zd: '%.120s'\n", length, buf);
 	kfree(tcon);
 	kfree(scon);
 	return length;
