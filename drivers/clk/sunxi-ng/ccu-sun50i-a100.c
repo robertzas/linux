@@ -41,6 +41,7 @@
  * testing", so it's not modelled and then force to 0.
  */
 #define SUN50I_A100_PLL_CPUX_REG		0x000
+#define SUN50I_A100_PLL_CPUX_P_MASK		GENMASK(17, 16)
 static struct ccu_mult pll_cpux_clk = {
 	.enable		= SUN50I_A100_PLL_OUTPUT_ENABLE,
 	.lock		= SUN50I_A100_PLL_LOCK,
@@ -1222,6 +1223,23 @@ static int sun50i_a100_ccu_probe(struct platform_device *pdev)
 		val = readl(reg + sun50i_a100_pll_video_regs[i]);
 		val &= ~BIT(0);
 		writel(val, reg + sun50i_a100_pll_video_regs[i]);
+	}
+
+	/*
+	 * Force the output divider P of pll-cpux to /1, as its model assumes.
+	 * A previous kernel (the BSP uses P = /2 for 408 MHz) can leave it set,
+	 * and the CPUs then run at half or a quarter of the reported rate.
+	 * Only clear it while N * 24 MHz is at most 816 MHz, the top of the
+	 * lowest-voltage OPP, so the rate cannot outrun the CPU supply.
+	 */
+	val = readl(reg + SUN50I_A100_PLL_CPUX_REG);
+	if ((val & SUN50I_A100_PLL_CPUX_P_MASK) &&
+	    24 * (((val >> 8) & 0xff) + 1) <= 816) {
+		val &= ~SUN50I_A100_PLL_CPUX_P_MASK;
+		writel(val, reg + SUN50I_A100_PLL_CPUX_REG);
+	} else if (val & SUN50I_A100_PLL_CPUX_P_MASK) {
+		dev_warn(&pdev->dev, "pll-cpux output divider left at /%u\n",
+			 1 << ((val >> 16) & 0x3));
 	}
 
 	/*
