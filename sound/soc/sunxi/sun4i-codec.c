@@ -240,6 +240,29 @@
 #define SUN50I_DAC_DG_REG			(0x28)
 #define SUN50I_DAC_DAP_CTL			(0xf0)
 
+/* A100/A133 specific registers */
+#define SUN50I_A100_DAC_AC_DAC_REG		(0x310)
+#define SUN50I_A100_HP_GAIN			(28)
+#define SUN50I_A100_CPLDO_VOLTAGE		(24)
+#define SUN50I_A100_DAC_LEN			(15)
+#define SUN50I_A100_DAC_REN			(14)
+#define SUN50I_A100_LINEOUTL_EN			(13)
+#define SUN50I_A100_LMUTE			(12)
+#define SUN50I_A100_LINEOUTL_DIFFEN		(6)
+#define SUN50I_A100_LINEOUT_VOL			(0)
+
+#define SUN50I_A100_HEADPHONE_REG		(0x324)
+#define SUN50I_A100_HPPA_EN			(15)
+#define SUN50I_A100_HPINPUT_EN			(11)
+#define SUN50I_A100_HPOUTPUT_EN			(10)
+#define SUN50I_A100_HPPA_DEL			(8)
+#define SUN50I_A100_CP_CLKS			(6)
+#define SUN50I_A100_HPCALIFIRST			(3)
+
+#define SUN50I_A100_HMIC_STS_REG		(0x32c)
+
+#define SUN50I_DAC_DG_DAC_SWP			(6)
+
 #define SUN50I_H616_DAC_AC_DAC_REG		(0x310)
 #define SUN50I_H616_DAC_LEN			(15)
 #define SUN50I_H616_DAC_REN			(14)
@@ -2031,6 +2054,156 @@ static struct snd_soc_card *sun50i_h616_codec_create_card(struct device *dev)
 	return card;
 };
 
+static const DECLARE_TLV_DB_SCALE(sun50i_a100_codec_hp_vol_scale, -4200, 600, 0);
+
+static const struct snd_kcontrol_new sun50i_a100_codec_codec_controls[] = {
+	SOC_SINGLE_TLV("DAC Playback Volume", SUN4I_CODEC_DAC_DPC,
+		       SUN4I_CODEC_DAC_DPC_DVOL, 0x3f, 1,
+		       sun6i_codec_dvol_scale),
+	SOC_SINGLE_TLV("Headphone Playback Volume",
+		       SUN50I_A100_DAC_AC_DAC_REG,
+		       SUN50I_A100_HP_GAIN, 0x7, 1,
+		       sun50i_a100_codec_hp_vol_scale),
+	SOC_SINGLE_TLV("Line Out Playback Volume",
+		       SUN50I_A100_DAC_AC_DAC_REG,
+		       SUN50I_A100_LINEOUT_VOL, 0x1f, 0,
+		       sun6i_codec_lineout_vol_scale),
+};
+
+static const char * const sun50i_a100_codec_lineout_src_enum_text[] = {
+	"Single Ended", "Differential",
+};
+
+static SOC_ENUM_SINGLE_DECL(sun50i_a100_codec_lineout_src_enum,
+			    SUN50I_A100_DAC_AC_DAC_REG,
+			    SUN50I_A100_LINEOUTL_DIFFEN,
+			    sun50i_a100_codec_lineout_src_enum_text);
+
+static const struct snd_kcontrol_new sun50i_a100_codec_lineout_src[] = {
+	SOC_DAPM_ENUM("Line Out Source Playback Route",
+		      sun50i_a100_codec_lineout_src_enum),
+};
+
+static const struct snd_kcontrol_new sun50i_a100_codec_lineout_switch =
+	SOC_DAPM_SINGLE("Switch", SUN50I_A100_DAC_AC_DAC_REG,
+			SUN50I_A100_LMUTE, 1, 0);
+
+static const struct snd_soc_dapm_widget sun50i_a100_codec_codec_widgets[] = {
+	SND_SOC_DAPM_SUPPLY("DAC Enable", SUN4I_CODEC_DAC_DPC,
+			    SUN4I_CODEC_DAC_DPC_EN_DA, 0, NULL, 0),
+
+	SND_SOC_DAPM_DAC("Left DAC", "Codec Playback",
+			 SUN50I_A100_DAC_AC_DAC_REG,
+			 SUN50I_A100_DAC_LEN, 0),
+	SND_SOC_DAPM_DAC("Right DAC", "Codec Playback",
+			 SUN50I_A100_DAC_AC_DAC_REG,
+			 SUN50I_A100_DAC_REN, 0),
+
+	SND_SOC_DAPM_SUPPLY("Headphone Input", SUN50I_A100_HEADPHONE_REG,
+			    SUN50I_A100_HPINPUT_EN, 0, NULL, 0),
+	SND_SOC_DAPM_SUPPLY("Headphone Output", SUN50I_A100_HEADPHONE_REG,
+			    SUN50I_A100_HPOUTPUT_EN, 0, NULL, 0),
+	SND_SOC_DAPM_OUT_DRV("Headphone Amp", SUN50I_A100_HEADPHONE_REG,
+			     SUN50I_A100_HPPA_EN, 0, NULL, 0),
+	SND_SOC_DAPM_OUTPUT("HPOUT"),
+
+	SND_SOC_DAPM_SWITCH("Line Out DAC", SND_SOC_NOPM, 0, 0,
+			    &sun50i_a100_codec_lineout_switch),
+	SND_SOC_DAPM_MUX("Line Out Source Playback Route",
+			 SND_SOC_NOPM, 0, 0, sun50i_a100_codec_lineout_src),
+	SND_SOC_DAPM_OUT_DRV("Line Out Driver", SUN50I_A100_DAC_AC_DAC_REG,
+			     SUN50I_A100_LINEOUTL_EN, 0, NULL, 0),
+	SND_SOC_DAPM_OUTPUT("LINEOUT"),
+};
+
+static const struct snd_soc_dapm_route sun50i_a100_codec_codec_routes[] = {
+	{ "Left DAC", NULL, "DAC Enable" },
+	{ "Right DAC", NULL, "DAC Enable" },
+
+	{ "Headphone Amp", NULL, "Left DAC" },
+	{ "Headphone Amp", NULL, "Right DAC" },
+	{ "Headphone Amp", NULL, "Headphone Input" },
+	{ "Headphone Amp", NULL, "Headphone Output" },
+	{ "HPOUT", NULL, "Headphone Amp" },
+
+	{ "Line Out DAC", "Switch", "Left DAC" },
+	{ "Line Out Source Playback Route", "Single Ended", "Line Out DAC" },
+	{ "Line Out Source Playback Route", "Differential", "Line Out DAC" },
+	{ "Line Out Driver", NULL, "Line Out Source Playback Route" },
+	{ "LINEOUT", NULL, "Line Out Driver" },
+};
+
+static int sun50i_a100_codec_component_probe(struct snd_soc_component *component)
+{
+	snd_soc_component_update_bits(component, SUN50I_A100_HEADPHONE_REG,
+				      0x3 << SUN50I_A100_CP_CLKS |
+				      0x3 << SUN50I_A100_HPPA_DEL |
+				      BIT(SUN50I_A100_HPCALIFIRST),
+				      0x3 << SUN50I_A100_CP_CLKS |
+				      0x3 << SUN50I_A100_HPPA_DEL |
+				      BIT(SUN50I_A100_HPCALIFIRST));
+	snd_soc_component_update_bits(component, SUN50I_A100_DAC_AC_DAC_REG,
+				      0x3 << SUN50I_A100_CPLDO_VOLTAGE,
+				      0x1 << SUN50I_A100_CPLDO_VOLTAGE);
+	snd_soc_component_update_bits(component, SUN50I_DAC_DG_REG,
+				      BIT(SUN50I_DAC_DG_DAC_SWP),
+				      BIT(SUN50I_DAC_DG_DAC_SWP));
+
+	return 0;
+}
+
+static const struct snd_soc_component_driver sun50i_a100_codec_codec = {
+	.probe			= sun50i_a100_codec_component_probe,
+	.controls		= sun50i_a100_codec_codec_controls,
+	.num_controls		= ARRAY_SIZE(sun50i_a100_codec_codec_controls),
+	.dapm_widgets		= sun50i_a100_codec_codec_widgets,
+	.num_dapm_widgets	= ARRAY_SIZE(sun50i_a100_codec_codec_widgets),
+	.dapm_routes		= sun50i_a100_codec_codec_routes,
+	.num_dapm_routes	= ARRAY_SIZE(sun50i_a100_codec_codec_routes),
+	.idle_bias_on		= 1,
+	.use_pmdown_time	= 1,
+	.endianness		= 1,
+};
+
+static const struct snd_kcontrol_new sun50i_a100_card_controls[] = {
+	SOC_DAPM_PIN_SWITCH("Headphone"),
+	SOC_DAPM_PIN_SWITCH("Speaker"),
+};
+
+static struct snd_soc_card *sun50i_a100_codec_create_card(struct device *dev)
+{
+	struct snd_soc_card *card;
+	int ret;
+
+	card = devm_kzalloc(dev, sizeof(*card), GFP_KERNEL);
+	if (!card)
+		return ERR_PTR(-ENOMEM);
+
+	card->dai_link = sun4i_codec_create_link(dev, &card->num_links);
+	if (!card->dai_link)
+		return ERR_PTR(-ENOMEM);
+
+	card->dai_link->playback_only = true;
+	card->dai_link->capture_only = false;
+
+	card->dev		= dev;
+	card->owner		= THIS_MODULE;
+	card->name		= "A100 Audio Codec";
+	card->long_name		= "a100-audio-codec";
+	card->driver_name	= "sun4i-codec";
+	card->controls		= sun50i_a100_card_controls;
+	card->num_controls	= ARRAY_SIZE(sun50i_a100_card_controls);
+	card->dapm_widgets	= sun50i_h616_codec_card_dapm_widgets;
+	card->num_dapm_widgets	= ARRAY_SIZE(sun50i_h616_codec_card_dapm_widgets);
+	card->fully_routed	= true;
+
+	ret = snd_soc_of_parse_audio_routing(card, "allwinner,audio-routing");
+	if (ret)
+		dev_warn(dev, "failed to parse audio-routing: %d\n", ret);
+
+	return card;
+};
+
 static const struct snd_soc_dapm_widget suniv_codec_card_dapm_widgets[] = {
 	SND_SOC_DAPM_HP("Headphone", NULL),
 	SND_SOC_DAPM_LINE("Line In", NULL),
@@ -2128,6 +2301,14 @@ static const struct regmap_config sun50i_h616_codec_regmap_config = {
 	.reg_stride	= 4,
 	.val_bits	= 32,
 	.max_register	= SUN50I_H616_DAC_AC_RAMP_REG,
+	.cache_type	= REGCACHE_NONE,
+};
+
+static const struct regmap_config sun50i_a100_codec_regmap_config = {
+	.reg_bits	= 32,
+	.reg_stride	= 4,
+	.val_bits	= 32,
+	.max_register	= SUN50I_A100_HMIC_STS_REG,
 	.cache_type	= REGCACHE_NONE,
 };
 
@@ -2241,6 +2422,17 @@ static const struct sun4i_codec_quirks sun50i_h616_codec_quirks = {
 	.dma_max_burst	= SUN4I_DMA_MAX_BURST,
 };
 
+static const struct sun4i_codec_quirks sun50i_a100_codec_quirks = {
+	.regmap_config	= &sun50i_a100_codec_regmap_config,
+	.codec		= &sun50i_a100_codec_codec,
+	.create_card	= sun50i_a100_codec_create_card,
+	.reg_dac_fifoc	= REG_FIELD(SUN50I_H616_CODEC_DAC_FIFOC, 0, 31),
+	.reg_dac_txdata	= SUN8I_H3_CODEC_DAC_TXDATA,
+	.has_reset	= true,
+	.playback_only	= true,
+	.dma_max_burst	= SUN4I_DMA_MAX_BURST,
+};
+
 static const struct sun4i_codec_quirks suniv_f1c100s_codec_quirks = {
 	.regmap_config	= &suniv_codec_regmap_config,
 	.codec		= &suniv_codec_codec,
@@ -2281,6 +2473,10 @@ static const struct of_device_id sun4i_codec_of_match[] = {
 	{
 		.compatible = "allwinner,sun50i-h616-codec",
 		.data = &sun50i_h616_codec_quirks,
+	},
+	{
+		.compatible = "allwinner,sun50i-a100-codec",
+		.data = &sun50i_a100_codec_quirks,
 	},
 	{
 		.compatible = "allwinner,suniv-f1c100s-codec",

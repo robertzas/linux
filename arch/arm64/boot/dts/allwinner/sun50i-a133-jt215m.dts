@@ -3,8 +3,8 @@
  * JT215M-H01 photo frame (Allwinner A133), board DT for mainline (frame_lineagos
  * SPEC P9.1). Values from the stock DT and the live regulator state on stock
  * (frame_lineagos notes/p9.1/). Bring-up stage: every rail stock keeps on is
- * always-on at the voltage stock set (the CPU rail follows stock's OPPs); audio comes
- * later.
+ * always-on at the voltage stock set (the CPU rail follows stock's OPPs). Audio: the
+ * internal codec drives the speaker amplifier (PA on PH6) from its headphone output.
  */
 
 /dts-v1/;
@@ -331,6 +331,12 @@
 };
 
 #include "axp803.dtsi"
+
+&codec {
+	allwinner,audio-routing = "Speaker", "HPOUT";
+	allwinner,pa-gpios = <&pio 7 6 GPIO_ACTIVE_HIGH>;	/* PH6, stock gpio-spk */
+	status = "okay";
+};
 
 &ac_power_supply {
 	status = "okay";
