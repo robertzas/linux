@@ -420,6 +420,9 @@ static unsigned long job_count_remaining_native_deps(struct pvr_job *job)
 			continue;
 		}
 
+		if (fence == job->frag_order_dep)
+			continue;
+
 		jfence = to_pvr_queue_job_fence(fence);
 		if (!jfence)
 			continue;
@@ -676,6 +679,9 @@ static void pvr_queue_submit_job_to_cccb(struct pvr_job *job)
 	pvr_queue_update_active_state(queue);
 
 	xa_for_each(&job->base.dependencies, index, fence) {
+		if (fence == job->frag_order_dep)
+			continue;
+
 		jfence = to_pvr_queue_job_fence(fence);
 		if (!jfence)
 			continue;

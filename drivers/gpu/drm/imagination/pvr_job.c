@@ -723,6 +723,11 @@ get_last_queued_job_scheduled_fence(struct pvr_queue *queue,
 	return dma_fence_get(queue->last_queued_job_scheduled_fence);
 }
 
+static bool pvr_frag_order_fw_wait;
+module_param_named(frag_order_fw_wait, pvr_frag_order_fw_wait, bool, 0644);
+MODULE_PARM_DESC(frag_order_fw_wait,
+		 "Make geometry jobs wait for the previous fragment job to complete (default: false)");
+
 static int
 pvr_jobs_link_geom_frag(struct pvr_job_data *job_data, u32 *job_count)
 {
@@ -744,12 +749,24 @@ pvr_jobs_link_geom_frag(struct pvr_job_data *job_data, u32 *job_count)
 		f = get_last_queued_job_scheduled_fence(frag_queue, job_data,
 							i);
 		if (f) {
-			int err = drm_sched_job_add_dependency(&geom_job->base,
-							       f);
+			bool shared = pvr_frag_order_fw_wait;
+			struct dma_fence *d;
+			unsigned long index;
+			int err;
+
+			xa_for_each(&geom_job->base.dependencies, index, d) {
+				if (d->context == f->context)
+					shared = true;
+			}
+
+			err = drm_sched_job_add_dependency(&geom_job->base, f);
 			if (err) {
 				*job_count = i;
 				return err;
 			}
+
+			if (!shared)
+				geom_job->frag_order_dep = f;
 		}
 
 		/* The KCCB slot will be reserved by the geometry job, so we can

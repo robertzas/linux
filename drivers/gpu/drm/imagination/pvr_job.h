@@ -54,6 +54,13 @@ struct pvr_job {
 	 */
 	struct pvr_job *paired_job;
 
+	/**
+	 * @frag_order_dep: Dependency added only to queue the paired fragment
+	 * job after the fragment jobs queued before it. The firmware runs the
+	 * fragment queue in order, so no FW wait is issued for it.
+	 */
+	struct dma_fence *frag_order_dep;
+
 	/** @cccb_fence: Fence used to wait for CCCB space. */
 	struct dma_fence *cccb_fence;
 
