@@ -336,6 +336,14 @@ config DA280
 	  To compile this driver as a module, choose M here: the
 	  module will be called da280.
 
+config DA280_INPUT
+	bool "Also report DA280 readings as a polled input device"
+	depends on DA280 && (INPUT=y || INPUT=DA280)
+	help
+	  Registers an input device with INPUT_PROP_ACCELEROMETER that polls
+	  the three axes every 100 ms while it is open, for userspace that
+	  reads accelerometers through evdev (Android sensor HALs).
+
 config DA311
 	tristate "MiraMEMS DA311 3-axis 12-bit digital accelerometer driver"
 	depends on I2C
