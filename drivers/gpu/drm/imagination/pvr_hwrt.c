@@ -709,7 +709,7 @@ hwrt_init_common_fw_structure(struct pvr_file *pvr_file,
 
 	jt215m_hwrt_debug(pvr_dev, hwrt);
 
-	drm_info(from_pvr_device(pvr_dev),
+	drm_dbg(from_pvr_device(pvr_dev),
 		"hwrt %ux%u s%u: te_screen=%#x te_mtile1=%#x te_mtile2=%#x mtile_stride=%u isp_mtile_size=%#x rgn=%u screen_max=%#x msctl=%#llx teaa=%#x merge=%#x,%#x,%#x,%#x,%#x,%#x tpc=%#x,%#x zero_cache=%u\n",
 		args->width, args->height, args->samples, hwrt->common.te_screen,
 		hwrt->common.te_mtile1, hwrt->common.te_mtile2, hwrt->common.mtile_stride,
