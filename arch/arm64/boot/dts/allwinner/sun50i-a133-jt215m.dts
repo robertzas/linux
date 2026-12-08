@@ -304,11 +304,16 @@
 	};
 };
 
-/* Accelerometer (mir3da at 0x27, IRQ PH11): no mainline driver yet (SPEC P9.4). */
 &i2c1 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c1_ph_pins>;
 	status = "okay";
+
+	/* MiraMEMS DA2xx (stock driver mir3da), chip ID 0x13 at register 0x01. */
+	accelerometer@27 {
+		compatible = "miramems,da280";
+		reg = <0x27>;
+	};
 };
 
 /* AIC8800 Bluetooth, H4 from userspace. */
