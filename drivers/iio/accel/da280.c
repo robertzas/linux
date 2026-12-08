@@ -9,6 +9,7 @@
 #include <linux/module.h>
 #include <linux/i2c.h>
 #include <linux/acpi.h>
+#include <linux/input.h>
 #include <linux/iio/iio.h>
 #include <linux/iio/sysfs.h>
 #include <linux/byteorder/generic.h>
@@ -52,7 +53,10 @@ struct da280_match_data {
 
 struct da280_data {
 	struct i2c_client *client;
+	struct input_dev *input;
 };
+
+#define DA280_INPUT_POLL_MS		100
 
 static int da280_enable(struct i2c_client *client, bool enable)
 {
@@ -91,6 +95,49 @@ static int da280_read_raw(struct iio_dev *indio_dev,
 static const struct iio_info da280_info = {
 	.read_raw	= da280_read_raw,
 };
+
+static void da280_input_poll(struct input_dev *input)
+{
+	struct da280_data *data = input_get_drvdata(input);
+	static const unsigned int abs[] = { ABS_X, ABS_Y, ABS_Z };
+	static const u8 reg[] = { DA280_REG_ACC_X_LSB, DA280_REG_ACC_Y_LSB,
+				  DA280_REG_ACC_Z_LSB };
+	int i, ret;
+
+	for (i = 0; i < ARRAY_SIZE(reg); i++) {
+		ret = i2c_smbus_read_word_data(data->client, reg[i]);
+		if (ret < 0)
+			return;
+		input_report_abs(input, abs[i], (short)ret >> 2);
+	}
+	input_sync(input);
+}
+
+static int da280_input_setup(struct device *dev, struct da280_data *data,
+			     const char *name)
+{
+	struct input_dev *input;
+	int i, ret;
+
+	input = devm_input_allocate_device(dev);
+	if (!input)
+		return -ENOMEM;
+
+	input->name = name;
+	input->id.bustype = BUS_I2C;
+	__set_bit(INPUT_PROP_ACCELEROMETER, input->propbit);
+	for (i = ABS_X; i <= ABS_Z; i++)
+		input_set_abs_params(input, i, -8192, 8191, 0, 0);
+	input_set_drvdata(input, data);
+
+	ret = input_setup_polling(input, da280_input_poll);
+	if (ret)
+		return ret;
+	input_set_poll_interval(input, DA280_INPUT_POLL_MS);
+
+	data->input = input;
+	return input_register_device(input);
+}
 
 static void da280_disable(void *client)
 {
@@ -135,7 +182,14 @@ static int da280_probe(struct i2c_client *client)
 	if (ret)
 		return ret;
 
-	return devm_iio_device_register(&client->dev, indio_dev);
+	ret = devm_iio_device_register(&client->dev, indio_dev);
+	if (ret)
+		return ret;
+
+	if (IS_ENABLED(CONFIG_DA280_INPUT))
+		return da280_input_setup(&client->dev, data, match_data->name);
+
+	return 0;
 }
 
 static int da280_suspend(struct device *dev)
