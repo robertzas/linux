@@ -236,6 +236,18 @@ config INPUT_PMIC8XXX_PWRKEY
 	  To compile this driver as a module, choose M here: the
 	  module will be called pmic8xxx-pwrkey.
 
+config INPUT_SUN4I_LRADC_LIGHT
+	tristate "Allwinner LRADC ambient light sensor"
+	depends on ARCH_SUNXI || COMPILE_TEST
+	depends on OF
+	help
+	  Say Y here for boards whose LRADC input carries an ambient
+	  light sensor instead of keys. The reading is reported as
+	  ABS_MISC.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called sun4i-lradc-light.
+
 config INPUT_SPARCSPKR
 	tristate "SPARC Speaker support"
 	depends on PCI && SPARC64
