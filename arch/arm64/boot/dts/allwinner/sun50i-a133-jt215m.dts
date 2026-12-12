@@ -266,6 +266,12 @@
 };
 
 /* eMMC: stock runs it at DDR52 1.8 V, 8 bit. */
+/* The LRADC input carries the light sensor divider (stock pt3r850-lsensor), not keys. */
+&lradc {
+	compatible = "allwinner,sun50i-a100-lradc-light";
+	status = "okay";
+};
+
 &mmc2 {
 	vmmc-supply = <&reg_dcdc1>;
 	vqmmc-supply = <&reg_eldo1>;
