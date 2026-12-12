@@ -140,6 +140,8 @@ static const struct i2c_hid_quirks {
 		I2C_HID_QUIRK_NO_SLEEP_ON_SUSPEND },
 	{ I2C_VENDOR_ID_CIRQUE, I2C_PRODUCT_ID_CIRQUE_D0C1,
 		I2C_HID_QUIRK_NO_IRQ_AFTER_RESET },
+	{ USB_VENDOR_ID_WEIDA, USB_DEVICE_ID_WEIDA_0001,
+		I2C_HID_QUIRK_NO_SLEEP_ON_SUSPEND },
 	/*
 	 * Without additional power on command, at least some QTEC devices send garbage
 	 */
@@ -1364,7 +1366,7 @@ void i2c_hid_core_shutdown(struct i2c_client *client)
 	 */
 	if (ihid->is_panel_follower)
 		drm_panel_remove_follower(&ihid->panel_follower);
-	else
+	else if (!(ihid->quirks & I2C_HID_QUIRK_NO_SLEEP_ON_SUSPEND))
 		i2c_hid_set_power(ihid, I2C_HID_PWR_SLEEP);
 
 	free_irq(client->irq, ihid);
