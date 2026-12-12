@@ -13,6 +13,7 @@
 
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/pwm/pwm.h>
 #include <dt-bindings/thermal/thermal.h>
 
 / {
@@ -24,10 +25,10 @@
 		mmc1 = &mmc1;
 	};
 
-	/* Stock lcd0: PWM0 at 50 kHz, active high, lcd_bl_en on PB8, brightness 0-255. */
+	/* PWM0 at 50 kHz, lcd_bl_en on PB8; the LED driver brightens while the PWM pin is low. */
 	backlight: backlight {
 		compatible = "pwm-backlight";
-		pwms = <&pwm 0 20000 0>;
+		pwms = <&pwm 0 20000 PWM_POLARITY_INVERTED>;
 		enable-gpios = <&pio 1 8 GPIO_ACTIVE_HIGH>;	/* PB8 */
 		brightness-levels = <0 255>;
 		num-interpolated-steps = <255>;
